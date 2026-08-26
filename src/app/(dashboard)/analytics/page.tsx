@@ -12,6 +12,8 @@ import {
   getLeaderboard,
   getLeadSourceBreakdown,
   getInventoryStats,
+  getMonthlyFinancials,
+  type MonthlyFinancialRow,
 } from '@/lib/actions/analytics'
 import { createClient } from '@/lib/supabase/server'
 import { formatCurrency } from '@/lib/utils'
@@ -223,6 +225,154 @@ function InventorySection({
 }
 
 // ---------------------------------------------------------------------------
+// Analytics tabs (Revenue | Margin & Profit) — server-side URL param switching
+// ---------------------------------------------------------------------------
+function AnalyticsTabs({ current, range }: { current: string; range: string }) {
+  const tabs = [
+    { label: 'Revenue', value: 'revenue' },
+    { label: 'Margin & Profit', value: 'profit' },
+  ]
+  return (
+    <div className="flex items-center gap-1 bg-zinc-100 rounded-xl p-1">
+      {tabs.map((tab) => {
+        const isActive = current === tab.value || (tab.value === 'revenue' && !current)
+        const rangeParam = range ? `&range=${range}` : ''
+        return (
+          <Link
+            key={tab.value}
+            href={`/analytics?tab=${tab.value}${rangeParam}`}
+            className={
+              isActive
+                ? 'px-4 py-2 text-sm font-medium text-zinc-900 bg-white rounded-lg shadow-sm border border-zinc-200'
+                : 'px-4 py-2 text-sm font-medium text-zinc-500 hover:text-zinc-700 rounded-lg transition-colors'
+            }
+          >
+            {tab.label}
+          </Link>
+        )
+      })}
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
+// Margin & Profit section — month-wise table + KPI cards
+// ---------------------------------------------------------------------------
+function ProfitSection({ rows }: { rows: MonthlyFinancialRow[] }) {
+  const totRevenue   = rows.reduce((s, r) => s + r.revenue, 0)
+  const totCogs      = rows.reduce((s, r) => s + r.cogs, 0)
+  const totProfit    = totRevenue - totCogs
+  const avgMargin    = totRevenue > 0 ? Math.round((totProfit / totRevenue) * 1000) / 10 : 0
+
+  return (
+    <div className="space-y-5">
+      {/* KPI summary cards */}
+      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+        <div className="bg-white rounded-xl border border-zinc-200 p-4">
+          <p className="text-xs font-medium text-zinc-500 mb-1">Total Revenue</p>
+          <p className="text-xl font-bold tabular-nums text-zinc-900">{formatCurrency(totRevenue)}</p>
+          <p className="text-xs text-zinc-400 mt-0.5">Paid invoices · 12 mo</p>
+        </div>
+        <div className="bg-white rounded-xl border border-zinc-200 p-4">
+          <p className="text-xs font-medium text-zinc-500 mb-1">Cost of Goods</p>
+          <p className="text-xl font-bold tabular-nums text-red-600">{formatCurrency(totCogs)}</p>
+          <p className="text-xs text-zinc-400 mt-0.5">Based on product cost prices</p>
+        </div>
+        <div className="bg-white rounded-xl border border-zinc-200 p-4">
+          <p className="text-xs font-medium text-zinc-500 mb-1">Gross Profit</p>
+          <p className={`text-xl font-bold tabular-nums ${totProfit >= 0 ? 'text-emerald-600' : 'text-red-600'}`}>
+            {formatCurrency(totProfit)}
+          </p>
+          <p className="text-xs text-zinc-400 mt-0.5">Revenue − Cost</p>
+        </div>
+        <div className="bg-white rounded-xl border border-zinc-200 p-4">
+          <p className="text-xs font-medium text-zinc-500 mb-1">Avg Gross Margin</p>
+          <p className={`text-xl font-bold tabular-nums ${avgMargin >= 30 ? 'text-emerald-600' : avgMargin >= 15 ? 'text-amber-600' : 'text-red-600'}`}>
+            {avgMargin}%
+          </p>
+          <p className="text-xs text-zinc-400 mt-0.5">12-month average</p>
+        </div>
+      </div>
+
+      {/* Month-wise table */}
+      <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
+        <div className="px-5 pt-5 pb-3">
+          <h3 className="text-sm font-semibold text-zinc-900">Month-wise Revenue vs Profit</h3>
+          <p className="text-xs text-zinc-400 mt-0.5">
+            Revenue (paid invoices) minus cost of goods sold = gross profit
+          </p>
+        </div>
+        <div className="overflow-x-auto">
+          <table className="w-full text-sm min-w-[600px]">
+            <thead>
+              <tr className="border-b border-zinc-100 bg-zinc-50/80">
+                <th className="px-5 py-2.5 text-left text-xs font-medium text-zinc-500">Month</th>
+                <th className="px-5 py-2.5 text-right text-xs font-medium text-zinc-500">Revenue</th>
+                <th className="px-5 py-2.5 text-right text-xs font-medium text-zinc-500">Cost of Goods</th>
+                <th className="px-5 py-2.5 text-right text-xs font-medium text-zinc-500">Gross Profit</th>
+                <th className="px-5 py-2.5 text-right text-xs font-medium text-zinc-500">Margin %</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-zinc-50">
+              {rows.map((row) => (
+                <tr key={row.month} className="hover:bg-zinc-50/40 transition-colors">
+                  <td className="px-5 py-3 text-sm font-medium text-zinc-800">{row.monthLabel}</td>
+                  <td className="px-5 py-3 text-right text-sm text-zinc-700 tabular-nums">
+                    {row.revenue > 0 ? formatCurrency(row.revenue) : <span className="text-zinc-300">—</span>}
+                  </td>
+                  <td className="px-5 py-3 text-right text-sm text-red-600 tabular-nums">
+                    {row.cogs > 0 ? formatCurrency(row.cogs) : <span className="text-zinc-300">—</span>}
+                  </td>
+                  <td className="px-5 py-3 text-right tabular-nums">
+                    <span className={`text-sm font-semibold ${row.grossProfit > 0 ? 'text-emerald-600' : row.grossProfit < 0 ? 'text-red-600' : 'text-zinc-300'}`}>
+                      {row.revenue > 0 ? formatCurrency(row.grossProfit) : '—'}
+                    </span>
+                  </td>
+                  <td className="px-5 py-3 text-right tabular-nums">
+                    {row.revenue > 0 ? (
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
+                        row.marginPct >= 30 ? 'bg-emerald-50 text-emerald-700' :
+                        row.marginPct >= 15 ? 'bg-amber-50 text-amber-700' :
+                        'bg-red-50 text-red-700'
+                      }`}>
+                        {row.marginPct}%
+                      </span>
+                    ) : <span className="text-zinc-300 text-sm">—</span>}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+            {/* Footer row with totals */}
+            <tfoot>
+              <tr className="border-t-2 border-zinc-200 bg-zinc-50">
+                <td className="px-5 py-3 text-xs font-bold text-zinc-600 uppercase tracking-wide">Total</td>
+                <td className="px-5 py-3 text-right text-sm font-bold text-zinc-900 tabular-nums">{formatCurrency(totRevenue)}</td>
+                <td className="px-5 py-3 text-right text-sm font-bold text-red-600 tabular-nums">{formatCurrency(totCogs)}</td>
+                <td className="px-5 py-3 text-right text-sm font-bold text-emerald-700 tabular-nums">{formatCurrency(totProfit)}</td>
+                <td className="px-5 py-3 text-right">
+                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold ${
+                    avgMargin >= 30 ? 'bg-emerald-100 text-emerald-800' :
+                    avgMargin >= 15 ? 'bg-amber-100 text-amber-800' :
+                    'bg-red-100 text-red-800'
+                  }`}>
+                    {avgMargin}%
+                  </span>
+                </td>
+              </tr>
+            </tfoot>
+          </table>
+        </div>
+        {rows.every((r) => r.revenue === 0) && (
+          <p className="px-5 py-8 text-center text-sm text-zinc-400">
+            No paid invoices found in the last 12 months
+          </p>
+        )}
+      </div>
+    </div>
+  )
+}
+
+// ---------------------------------------------------------------------------
 // Best sellers table (top 10) — fetched inline
 // ---------------------------------------------------------------------------
 async function BestSellersSection() {
@@ -316,6 +466,8 @@ export default async function AnalyticsPage({
   const params = await searchParams
   const rangeKey = Array.isArray(params.range) ? params.range[0] : (params.range ?? '')
   const rangeDays = parseRange(rangeKey)
+  const activeTab = Array.isArray(params.tab) ? params.tab[0] : (params.tab ?? 'revenue')
+  const isProfitTab = activeTab === 'profit'
 
   // Parallel data fetch
   const [
@@ -325,6 +477,7 @@ export default async function AnalyticsPage({
     leaderboardResult,
     sourceResult,
     inventoryResult,
+    monthlyFinancialsResult,
   ] = await Promise.all([
     getCurrentProfile(),
     getSalesTrendForRange(rangeDays),
@@ -332,6 +485,7 @@ export default async function AnalyticsPage({
     getLeaderboard(rangeDays),
     getLeadSourceBreakdown(rangeDays),
     getInventoryStats(),
+    getMonthlyFinancials(),
   ])
 
   const profile = profileResult.data
@@ -340,6 +494,7 @@ export default async function AnalyticsPage({
   const leaderboard = leaderboardResult.data
   const leadSources = sourceResult.data
   const inventory = inventoryResult.data
+  const monthlyFinancials = monthlyFinancialsResult.data
 
   const pieData = categoryRevenue.map((c) => ({
     category: c.category,
@@ -354,59 +509,80 @@ export default async function AnalyticsPage({
   }))
 
   const showLeaderboard = profile?.role !== 'salesperson'
+  const showProfitTab   = profile?.role !== 'salesperson'
 
   return (
     <div className="space-y-6">
-      {/* Header + date range */}
-      <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-        <PageHeader
-          title="Analytics"
-          description={`Showing data for ${rangeLabel(rangeDays).toLowerCase()}`}
-        />
-        <DateRangeTabs current={rangeKey} />
+      {/* Header + tabs + date range */}
+      <div className="flex flex-col gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-start sm:justify-between gap-3">
+          <PageHeader
+            title="Analytics"
+            description={isProfitTab
+              ? 'Margin & profit analysis — last 12 months'
+              : `Showing data for ${rangeLabel(rangeDays).toLowerCase()}`}
+          />
+          {/* Date range only applies to revenue tab */}
+          {!isProfitTab && <DateRangeTabs current={rangeKey} />}
+        </div>
+
+        {/* Tab switcher — manager/admin only */}
+        {showProfitTab && (
+          <AnalyticsTabs current={activeTab} range={rangeKey} />
+        )}
       </div>
 
-      {/* Full-width sales trend */}
-      <SalesChart
-        data={salesTrend.map((d) => ({ date: d.date, revenue: d.revenue }))}
-        title={`Sales Trend — ${rangeLabel(rangeDays)}`}
-        height={260}
-      />
-
-      {/* Revenue by category + Lead source breakdown */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <CategoryPie data={pieData} />
-        <div className="bg-white rounded-xl border border-zinc-200 p-5">
-          <h3 className="text-sm font-semibold text-zinc-900 mb-4">Lead Source Breakdown</h3>
-          <LeadSourceChart data={sourceChartData} />
-        </div>
-      </div>
-
-      {/* Leaderboard — manager/admin only */}
-      {showLeaderboard && (
-        <div className="bg-white rounded-xl border border-zinc-200">
-          <div className="px-5 pt-5 pb-3">
-            <h2 className="text-sm font-semibold text-zinc-900">Sales Leaderboard</h2>
-            <p className="text-xs text-zinc-400 mt-0.5">
-              Performance for {rangeLabel(rangeDays).toLowerCase()}
-            </p>
-          </div>
-          <div className="px-5 pb-5">
-            <LeaderboardTable entries={leaderboard} type="salesperson" />
-          </div>
-        </div>
+      {/* ── Margin & Profit tab ─────────────────────────────────────────────── */}
+      {isProfitTab && showProfitTab && (
+        <ProfitSection rows={monthlyFinancials} />
       )}
 
-      {/* Inventory section */}
-      {inventory && (
-        <InventorySection
-          distribution={inventory.distribution}
-          lowStock={inventory.lowStock}
-        />
-      )}
+      {/* ── Revenue tab (default) ───────────────────────────────────────────── */}
+      {!isProfitTab && (
+        <>
+          {/* Full-width sales trend */}
+          <SalesChart
+            data={salesTrend.map((d) => ({ date: d.date, revenue: d.revenue }))}
+            title={`Sales Trend — ${rangeLabel(rangeDays)}`}
+            height={260}
+          />
 
-      {/* Best sellers */}
-      <BestSellersSection />
+          {/* Revenue by category + Lead source breakdown */}
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+            <CategoryPie data={pieData} />
+            <div className="bg-white rounded-xl border border-zinc-200 p-5">
+              <h3 className="text-sm font-semibold text-zinc-900 mb-4">Lead Source Breakdown</h3>
+              <LeadSourceChart data={sourceChartData} />
+            </div>
+          </div>
+
+          {/* Leaderboard — manager/admin only */}
+          {showLeaderboard && (
+            <div className="bg-white rounded-xl border border-zinc-200">
+              <div className="px-5 pt-5 pb-3">
+                <h2 className="text-sm font-semibold text-zinc-900">Sales Leaderboard</h2>
+                <p className="text-xs text-zinc-400 mt-0.5">
+                  Performance for {rangeLabel(rangeDays).toLowerCase()}
+                </p>
+              </div>
+              <div className="px-5 pb-5">
+                <LeaderboardTable entries={leaderboard} type="salesperson" />
+              </div>
+            </div>
+          )}
+
+          {/* Inventory section */}
+          {inventory && (
+            <InventorySection
+              distribution={inventory.distribution}
+              lowStock={inventory.lowStock}
+            />
+          )}
+
+          {/* Best sellers */}
+          <BestSellersSection />
+        </>
+      )}
     </div>
   )
 }

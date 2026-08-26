@@ -368,3 +368,96 @@ export async function getSalesTrendForRange(rangeDays = 30): Promise<{
     return { data: [], error: err instanceof Error ? err.message : 'Unknown error' }
   }
 }
+
+// ---------------------------------------------------------------------------
+// getMonthlyFinancials
+// Returns last 12 months of: revenue, cost-of-goods-sold, gross profit, margin%
+// admin/manager only (requires cost-price visibility)
+// ---------------------------------------------------------------------------
+export interface MonthlyFinancialRow {
+  month: string      // e.g. "2025-08"
+  monthLabel: string // e.g. "Aug 2025"
+  revenue: number
+  cogs: number
+  grossProfit: number
+  marginPct: number
+}
+
+export async function getMonthlyFinancials(): Promise<{
+  data: MonthlyFinancialRow[]
+  error: string | null
+}> {
+  try {
+    const { supabase, user, profile } = await getCurrentUserProfile()
+    if (!user || !profile) return { data: [], error: 'Not authenticated' }
+    if (profile.role === 'salesperson') return { data: [], error: 'Access denied' }
+
+    const scopedIds = await getScopedUserIds(supabase, profile)
+    const isAll = scopedIds.length === 0
+
+    // 12-month window
+    const since = new Date()
+    since.setMonth(since.getMonth() - 11)
+    since.setDate(1)
+    const sinceStr = since.toISOString().slice(0, 10)
+
+    // Fetch paid invoices with their items joined to products for cost
+    let invQuery = supabase
+      .from('invoices')
+      .select(`
+        id,
+        invoice_date,
+        grand_total,
+        salesperson_id,
+        items:invoice_items(qty, product:products(cost))
+      `)
+      .in('payment_status', ['Paid', 'Partially Paid'])
+      .gte('invoice_date', sinceStr)
+
+    if (!isAll) invQuery = invQuery.in('salesperson_id', scopedIds)
+
+    const { data: invoices, error } = await invQuery
+    if (error) return { data: [], error: error.message }
+
+    // Group by month
+    const byMonth: Record<string, { revenue: number; cogs: number }> = {}
+
+    for (const inv of invoices ?? []) {
+      const month = (inv.invoice_date as string).slice(0, 7) // "YYYY-MM"
+      if (!byMonth[month]) byMonth[month] = { revenue: 0, cogs: 0 }
+
+      byMonth[month].revenue += inv.grand_total ?? 0
+
+      // Sum COGS from items x product cost
+      const items = (inv as any).items as Array<{ qty: number; product: { cost: number | null } | null }> | null
+      for (const item of items ?? []) {
+        const cost = item.product?.cost ?? 0
+        byMonth[month].cogs += (item.qty ?? 0) * cost
+      }
+    }
+
+    // Build sorted array for last 12 months (fill gaps with 0)
+    const result: MonthlyFinancialRow[] = []
+    const now = new Date()
+    for (let i = 11; i >= 0; i--) {
+      const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
+      const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
+      const monthLabel = d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
+      const rev  = Math.round(byMonth[month]?.revenue ?? 0)
+      const cogs = Math.round(byMonth[month]?.cogs ?? 0)
+      const gp   = rev - cogs
+      result.push({
+        month,
+        monthLabel,
+        revenue: rev,
+        cogs,
+        grossProfit: gp,
+        marginPct: rev > 0 ? Math.round((gp / rev) * 1000) / 10 : 0,
+      })
+    }
+
+    return { data: result, error: null }
+  } catch (err) {
+    return { data: [], error: err instanceof Error ? err.message : 'Unknown error' }
+  }
+}
