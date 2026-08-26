@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { useForm, type Resolver } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { ImageOff, RefreshCw, Upload, X, Loader2 } from 'lucide-react'
+import { Camera, ImageOff, RefreshCw, Upload, X, Loader2 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { compressImage } from '@/lib/utils/compress-image'
@@ -51,7 +51,8 @@ export function ProductForm({
   const [uploading, setUploading] = useState(false)
   const [compressing, setCompressing] = useState(false)
   const [imageError, setImageError] = useState<string | null>(null)
-  const fileInputRef = useRef<HTMLInputElement>(null)
+  const fileInputRef       = useRef<HTMLInputElement>(null)
+  const cameraInputRef     = useRef<HTMLInputElement>(null)
 
   const {
     register,
@@ -148,7 +149,8 @@ export function ProductForm({
     setImagePreview(null)
     setImageError(null)
     setValue('image_url', '')
-    if (fileInputRef.current) fileInputRef.current.value = ''
+    if (fileInputRef.current)   fileInputRef.current.value = ''
+    if (cameraInputRef.current) cameraInputRef.current.value = ''
   }
 
   async function uploadImage(file: File): Promise<string | null> {
@@ -238,6 +240,7 @@ export function ProductForm({
           )}
 
           <div className="flex-1">
+            {/* Gallery / file picker */}
             <input
               ref={fileInputRef}
               type="file"
@@ -246,29 +249,51 @@ export function ProductForm({
               className="hidden"
               id="product-image-input"
             />
-            <label
-              htmlFor="product-image-input"
-              className={cn(
-                'inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium border transition-colors',
-                compressing
-                  ? 'text-zinc-400 border-zinc-200 bg-zinc-50 cursor-not-allowed pointer-events-none'
-                  : 'text-zinc-700 border-zinc-300 bg-white hover:bg-zinc-50 cursor-pointer',
+            {/* Camera capture — opens camera directly on mobile */}
+            <input
+              ref={cameraInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              onChange={handleFileChange}
+              className="hidden"
+              id="product-camera-input"
+            />
+            <div className="flex flex-wrap gap-2">
+              <label
+                htmlFor="product-image-input"
+                className={cn(
+                  'inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium border transition-colors',
+                  compressing
+                    ? 'text-zinc-400 border-zinc-200 bg-zinc-50 cursor-not-allowed pointer-events-none'
+                    : 'text-zinc-700 border-zinc-300 bg-white hover:bg-zinc-50 cursor-pointer',
+                )}
+              >
+                {compressing ? (
+                  <>
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                    Compressing…
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    {imagePreview ? 'Change' : 'Gallery'}
+                  </>
+                )}
+              </label>
+              {/* Camera button — label triggers the capture input */}
+              {!compressing && (
+                <label
+                  htmlFor="product-camera-input"
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium border border-zinc-300 bg-white hover:bg-zinc-50 text-zinc-700 cursor-pointer transition-colors"
+                >
+                  <Camera className="w-4 h-4" />
+                  Camera
+                </label>
               )}
-            >
-              {compressing ? (
-                <>
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Compressing…
-                </>
-              ) : (
-                <>
-                  <Upload className="w-4 h-4" />
-                  {imagePreview ? 'Change Image' : 'Upload Image'}
-                </>
-              )}
-            </label>
+            </div>
             <p className="mt-1.5 text-xs text-zinc-500">
-              Any photo — auto-compressed to WebP for fast loading
+              Pick from gallery or take a photo — auto-compressed to WebP
             </p>
             {imageError && (
               <p className="mt-1.5 flex items-start gap-1 text-xs text-red-600">
