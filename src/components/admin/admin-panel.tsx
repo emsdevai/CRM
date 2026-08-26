@@ -249,12 +249,16 @@ function TeamTab({
           <Dialog.Overlay className="fixed inset-0 z-50 bg-black/50 backdrop-blur-sm" />
           <Dialog.Content
             className={cn(
-              'fixed z-50 top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2',
-              'w-full max-w-md bg-white rounded-2xl shadow-xl p-6',
+              'fixed z-50 left-1/2 -translate-x-1/2',
+              // Mobile: slide up from bottom, full height with scroll
+              'top-4 bottom-0 sm:top-1/2 sm:bottom-auto sm:-translate-y-1/2',
+              'w-full max-w-md bg-white sm:rounded-2xl rounded-t-2xl shadow-xl',
+              'flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[90vh]',
               'focus:outline-none',
             )}
           >
-            <div className="flex items-center justify-between mb-5">
+            {/* Sticky header */}
+            <div className="flex items-center justify-between px-6 pt-6 pb-4 flex-shrink-0 border-b border-zinc-100">
               <Dialog.Title className="text-base font-semibold text-zinc-900">
                 {editMember ? 'Edit Team Member' : 'Add Team Member'}
               </Dialog.Title>
@@ -265,14 +269,17 @@ function TeamTab({
               </Dialog.Close>
             </div>
 
-            <TeamMemberForm
-              mode={editMember ? 'edit' : 'create'}
-              member={editMember ?? undefined}
-              managers={managers}
-              currentUserId={currentUserId}
-              onSuccess={handleSuccess}
-              onCancel={() => setDialogOpen(false)}
-            />
+            {/* Scrollable body */}
+            <div className="overflow-y-auto flex-1 px-6 py-5">
+              <TeamMemberForm
+                mode={editMember ? 'edit' : 'create'}
+                member={editMember ?? undefined}
+                managers={managers}
+                currentUserId={currentUserId}
+                onSuccess={handleSuccess}
+                onCancel={() => setDialogOpen(false)}
+              />
+            </div>
           </Dialog.Content>
         </Dialog.Portal>
       </Dialog.Root>

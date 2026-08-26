@@ -8,6 +8,7 @@ import { PageHeader } from '@/components/shared/page-header'
 import { PaymentBadge } from '@/components/shared/status-badge'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { PaymentStatusUpdater } from '@/components/invoices/payment-status-updater'
+import { PaymentMethodUpdater } from '@/components/invoices/payment-method-updater'
 import { InvoiceAdminActions } from '@/components/invoices/invoice-admin-actions'
 
 interface PageProps {
@@ -41,11 +42,10 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   const paymentCardType: string  = (invoice as any).payment_card_type ?? ''
   const cardSurchargePct: number = (invoice as any).card_surcharge_pct ?? 0
   const paymentMeta: Record<string, string> = (invoice as any).payment_meta ?? {}
-  // Card surcharge: base applied on itemsGrand; 18% GST on top (matches server action)
+  // Card surcharge: flat % applied after GST, no GST on the card fee itself
   const itemsGrand    = (invoice.subtotal ?? 0) - (invoice.discount_total ?? 0) + (invoice.gst_total ?? 0) + freightCharges
   const surchargeBase = cardSurchargePct > 0 ? itemsGrand * cardSurchargePct / 100 : 0
-  const surchargeGst  = surchargeBase * 0.18
-  const cardSurcharge = surchargeBase + surchargeGst  // total card charge inc. GST
+  const cardSurcharge = surchargeBase
 
   // Stored address blocks (set via invoice edit) override live customer data
   const storedBilledTo: Record<string, string> | null = (invoice as any).billed_to ?? null
@@ -209,29 +209,37 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
           </div>
         </div>
 
-        {/* Payment Status + Mode */}
-        <div className="px-6 py-3 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/20 dark:bg-zinc-800/10 space-y-2">
+        {/* Payment Status + Method (both editable inline) */}
+        <div className="px-6 py-4 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/20 dark:bg-zinc-800/10 space-y-3">
+          {/* Status row */}
           <div className="flex items-center justify-between flex-wrap gap-2">
             <div className="flex items-center gap-3 flex-wrap">
-              <span className="text-sm font-medium text-zinc-600 dark:text-zinc-400">Payment Status:</span>
+              <span className="text-sm font-medium text-zinc-600 dark:text-zinc-400">Payment Status</span>
               <PaymentBadge status={invoice.payment_status} className="text-sm px-3 py-1" />
-              {paymentMode && (
-                <span className="text-sm text-zinc-600 dark:text-zinc-400">
-                  via <span className="font-semibold text-zinc-800 dark:text-zinc-200">{paymentMode}</span>
-                  {/* Card */}
-                  {paymentCardType && <span className="ml-1 text-zinc-500">({paymentCardType}{paymentMeta.card_last4 ? ` ···${paymentMeta.card_last4}` : ''})</span>}
-                  {/* UPI / Bank / Cheque — reference number */}
-                  {paymentReference && <span className="ml-1.5 font-mono text-xs text-zinc-400">#{paymentReference}</span>}
-                  {/* Bank Transfer extra */}
-                  {paymentMeta.bank_name && <span className="ml-1.5 text-zinc-400">· {paymentMeta.bank_name}</span>}
-                  {paymentMeta.ifsc && <span className="ml-1 text-zinc-400 font-mono text-xs">({paymentMeta.ifsc})</span>}
-                  {/* Cheque date */}
-                  {paymentMeta.cheque_date && <span className="ml-1.5 text-zinc-400">· Dt: {paymentMeta.cheque_date}</span>}
-                </span>
-              )}
             </div>
             <PaymentStatusUpdater invoiceId={id} currentStatus={invoice.payment_status} />
           </div>
+
+          {/* Editable payment method */}
+          <PaymentMethodUpdater
+            invoiceId={id}
+            invoiceItems={items.map((item) => ({
+              product_id: item.product?.id ?? null,
+              name:        item.name         ?? '',
+              sku:         item.sku          ?? '',
+              image_url:   item.image_url    ?? null,
+              qty:         item.qty          ?? 1,
+              unit_price:  item.unit_price   ?? 0,
+              discount_pct: item.discount_pct ?? 0,
+              gst_pct:     item.gst_pct      ?? 0,
+            }))}
+            initialMethod={paymentMode}
+            initialCardType={paymentCardType}
+            initialSurchargePct={cardSurchargePct}
+            initialReference={paymentReference}
+            initialMeta={paymentMeta}
+          />
+
           {freightCharges > 0 && (
             <p className="text-sm text-zinc-500">
               Freight Charges: <span className="font-medium text-zinc-800 dark:text-zinc-200">{formatCurrency(freightCharges)}</span>
@@ -305,11 +313,11 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                   </tr>
                 )
               })}
-              {/* Card surcharge row — shown as a line item with 18% GST */}
+              {/* Card surcharge row — flat fee added after GST, no GST on the charge */}
               {surchargeBase > 0 && (
-                <tr className="hover:bg-amber-50/30">
+                <tr className="hover:bg-amber-50/30 bg-amber-50/20">
                   <td className="px-4 py-3 text-xs text-zinc-400">{items.length + 1}</td>
-                  <td className="px-4 py-3">
+                  <td className="px-4 py-3" colSpan={6}>
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-md bg-amber-50 border border-amber-100 flex-none flex items-center justify-center">
                         <span className="text-amber-500 text-xs font-bold">%</span>
@@ -318,18 +326,11 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                         <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                           Card Processing Charge ({paymentCardType || 'Card'})
                         </span>
-                        <div className="text-xs text-zinc-400">{cardSurchargePct}% of invoice total</div>
+                        <div className="text-xs text-zinc-400">{cardSurchargePct}% of invoice total (after GST)</div>
                       </div>
                     </div>
                   </td>
-                  <td className="px-4 py-3 text-center text-xs text-zinc-400">—</td>
-                  <td className="px-4 py-3 text-xs text-zinc-400">—</td>
-                  <td className="px-4 py-3 text-right text-sm text-zinc-700">1</td>
-                  <td className="px-4 py-3 text-right text-sm text-zinc-700">{formatCurrency(surchargeBase)}</td>
-                  <td className="px-4 py-3 text-right text-sm text-zinc-400">—</td>
-                  <td className="px-4 py-3 text-right text-sm text-zinc-700">{formatCurrency(surchargeBase)}</td>
-                  <td className="px-4 py-3 text-right text-sm text-zinc-500">18%</td>
-                  <td className="px-4 py-3 text-right text-sm text-zinc-700">{formatCurrency(surchargeGst)}</td>
+                  <td className="px-4 py-3 text-right text-sm text-zinc-400" colSpan={3}>—</td>
                   <td className="px-4 py-3 text-right">
                     <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{formatCurrency(cardSurcharge)}</span>
                   </td>
@@ -364,6 +365,12 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               <div className="flex justify-between py-2">
                 <span className="text-zinc-500">Freight</span>
                 <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(freightCharges)}</span>
+              </div>
+            )}
+            {cardSurcharge > 0 && (
+              <div className="flex justify-between py-2">
+                <span className="text-zinc-500">Card Charge ({cardSurchargePct}%)</span>
+                <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(cardSurcharge)}</span>
               </div>
             )}
             <div className="flex justify-between py-3.5 bg-zinc-50 dark:bg-zinc-800/60 rounded-lg px-3 -mx-1 mt-2">

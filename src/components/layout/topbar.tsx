@@ -185,36 +185,52 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
 
   return (
     <header className="h-16 bg-white border-b border-zinc-200 flex items-center px-4 gap-3 flex-shrink-0">
-      {/* ── Mobile: back arrow on detail pages, hamburger on top-level ── */}
-      {isDetailPage ? (
-        <button
-          type="button"
-          onClick={() => router.back()}
+      {/* ── Mobile left controls ─────────────────────────────────────── */}
+      <div className="lg:hidden flex items-center gap-1">
+        {/* Back arrow on detail pages, hamburger on top-level */}
+        {isDetailPage ? (
+          <button
+            type="button"
+            onClick={() => router.back()}
+            className={cn(
+              'p-2 rounded-lg',
+              'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
+              'transition-colors focus-visible:outline-none',
+              'focus-visible:ring-2 focus-visible:ring-blue-700',
+            )}
+            aria-label="Go back"
+          >
+            <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+          </button>
+        ) : (
+          <button
+            type="button"
+            onClick={onMenuToggle}
+            className={cn(
+              'p-2 rounded-lg',
+              'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
+              'transition-colors focus-visible:outline-none',
+              'focus-visible:ring-2 focus-visible:ring-blue-700',
+            )}
+            aria-label="Open navigation menu"
+          >
+            <Menu className="w-5 h-5" aria-hidden="true" />
+          </button>
+        )}
+        {/* Home button — always visible on left on mobile */}
+        <Link
+          href="/dashboard"
           className={cn(
-            'lg:hidden p-2 rounded-lg',
+            'p-2 rounded-lg',
             'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
             'transition-colors focus-visible:outline-none',
             'focus-visible:ring-2 focus-visible:ring-blue-700',
           )}
-          aria-label="Go back"
+          aria-label="Go to dashboard"
         >
-          <ArrowLeft className="w-5 h-5" aria-hidden="true" />
-        </button>
-      ) : (
-        <button
-          type="button"
-          onClick={onMenuToggle}
-          className={cn(
-            'lg:hidden p-2 rounded-lg',
-            'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
-            'transition-colors focus-visible:outline-none',
-            'focus-visible:ring-2 focus-visible:ring-blue-700',
-          )}
-          aria-label="Open navigation menu"
-        >
-          <Menu className="w-5 h-5" aria-hidden="true" />
-        </button>
-      )}
+          <Home className="w-5 h-5" aria-hidden="true" />
+        </Link>
+      </div>
 
       {/* ── Global search ───────────────────────────────────────────── */}
       <div className="relative flex-1 max-w-xl">
@@ -325,20 +341,6 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
 
       {/* ── Right actions ────────────────────────────────────────────── */}
       <div className="flex items-center gap-2 ml-auto flex-shrink-0">
-        {/* Home button — mobile only (desktop has sidebar nav) */}
-        <Link
-          href="/dashboard"
-          className={cn(
-            'lg:hidden p-2 rounded-lg',
-            'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
-            'transition-colors focus-visible:outline-none',
-            'focus-visible:ring-2 focus-visible:ring-blue-700',
-          )}
-          aria-label="Go to dashboard"
-        >
-          <Home className="w-5 h-5" aria-hidden="true" />
-        </Link>
-
         {/* User avatar + name */}
         <div className="flex items-center gap-2.5 pl-1">
           <div

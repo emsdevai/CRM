@@ -211,13 +211,11 @@ export async function updateInvoiceFull(
     const discountTotal = calculated.reduce((s, i) => s + i.lineDiscount, 0)
     const itemsGstTotal = calculated.reduce((s, i) => s + i.gstAmt,       0)
     const itemsGrand    = calculated.reduce((s, i) => s + i.lineTotal,    0)
-    // Card surcharge: applied on pre-surcharge total; 18% GST charged on top of surcharge
+    // Card surcharge: flat % applied after GST — no additional GST on the card fee
     const surchargePct   = input.card_surcharge_pct ?? 0
     const surchargeBase  = surchargePct > 0 ? itemsGrand * surchargePct / 100 : 0
-    const surchargeGst   = surchargeBase * 0.18   // 18% GST on card processing fee
-    const surchargeTotal = surchargeBase + surchargeGst
-    const gstTotal       = itemsGstTotal + surchargeGst
-    const grandTotal     = itemsGrand + surchargeTotal
+    const gstTotal       = itemsGstTotal
+    const grandTotal     = itemsGrand + surchargeBase
 
     // Update invoice header
     const headerUpdate: Record<string, unknown> = {

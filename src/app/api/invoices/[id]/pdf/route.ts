@@ -91,11 +91,10 @@ export async function GET(
   const gstTotal: number = (invoice.gst_total as number) ?? 0
   const cgst = gstTotal / 2
   const sgst = gstTotal / 2
-  // Card surcharge: base on pre-surcharge total; 18% GST on the card fee
+  // Card surcharge: flat % applied after GST, no GST on the card fee
   const itemsGrand      = subtotal - discountTotal + gstTotal + freightCharges
   const surchargeBase   = cardSurchargePct > 0 ? itemsGrand * cardSurchargePct / 100 : 0
-  const surchargeGst    = surchargeBase * 0.18
-  const cardSurcharge   = surchargeBase + surchargeGst  // total card line inc. GST
+  const cardSurcharge   = surchargeBase
   const grandTotal: number = (invoice.grand_total as number) ?? (itemsGrand + cardSurcharge)
   const paymentCardType: string = (invoice as any).payment_card_type ?? ''
 
@@ -142,21 +141,15 @@ export async function GET(
     })
     .join('')
 
-  // Card surcharge line item row (added after regular items)
+  // Card surcharge line item row — flat fee, no GST
   const surchargeRow = surchargeBase > 0 ? `
-      <tr>
+      <tr style="background:#fffbeb">
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;font-size:12px;color:#888;text-align:center">${items.length + 1}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0">
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0" colspan="6">
           <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3">Card Processing Charge (${paymentCardType || 'Card'})</div>
-          <div style="font-size:10px;color:#888;margin-top:2px">${cardSurchargePct}% of invoice total</div>
+          <div style="font-size:10px;color:#888;margin-top:2px">${cardSurchargePct}% of invoice total (after GST)</div>
         </td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#aaa">—</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:13px">1</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(surchargeBase)}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;color:#aaa">—</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(surchargeBase)}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555">18%</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(surchargeGst)}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#aaa" colspan="3">—</td>
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;font-weight:600">${fmt(cardSurcharge)}</td>
       </tr>` : ''
 
