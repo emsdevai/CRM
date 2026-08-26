@@ -127,6 +127,7 @@ export function LeadsShell({
                   'overflow-y-auto',
                 )}
                 aria-describedby="add-lead-desc"
+                onKeyDown={(e) => e.stopPropagation()}
               >
                 {/* Header */}
                 <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-200 sticky top-0 bg-white z-10">

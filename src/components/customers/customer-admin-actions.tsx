@@ -100,6 +100,7 @@ export function CustomerAdminActions({ customer }: CustomerAdminActionsProps) {
           <Dialog.Content
             className="fixed inset-y-0 right-0 z-50 w-full max-w-md bg-white shadow-xl flex flex-col overflow-y-auto"
             aria-describedby="edit-customer-desc"
+            onKeyDown={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-zinc-200 sticky top-0 bg-white z-10">
               <div>

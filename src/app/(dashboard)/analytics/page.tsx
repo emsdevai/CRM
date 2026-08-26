@@ -6,6 +6,7 @@ import { SalesChart } from '@/components/analytics/sales-chart'
 import { CategoryPie } from '@/components/analytics/category-pie'
 import { LeaderboardTable } from '@/components/analytics/leaderboard-table'
 import { LeadSourceChart } from '@/components/analytics/lead-source-chart'
+import { EditableCogsTable } from '@/components/analytics/editable-cogs-table'
 import { getRevenueByCategory, getCurrentProfile } from '@/lib/actions/dashboard'
 import {
   getSalesTrendForRange,
@@ -259,10 +260,10 @@ function AnalyticsTabs({ current, range }: { current: string; range: string }) {
 // Margin & Profit section — month-wise table + KPI cards
 // ---------------------------------------------------------------------------
 function ProfitSection({ rows }: { rows: MonthlyFinancialRow[] }) {
-  const totRevenue   = rows.reduce((s, r) => s + r.revenue, 0)
-  const totCogs      = rows.reduce((s, r) => s + r.cogs, 0)
-  const totProfit    = totRevenue - totCogs
-  const avgMargin    = totRevenue > 0 ? Math.round((totProfit / totRevenue) * 1000) / 10 : 0
+  const totRevenue = rows.reduce((s, r) => s + r.revenue, 0)
+  const totCogs    = rows.reduce((s, r) => s + r.cogs, 0)
+  const totProfit  = totRevenue - totCogs
+  const avgMargin  = totRevenue > 0 ? Math.round((totProfit / totRevenue) * 1000) / 10 : 0
 
   return (
     <div className="space-y-5">
@@ -294,74 +295,15 @@ function ProfitSection({ rows }: { rows: MonthlyFinancialRow[] }) {
         </div>
       </div>
 
-      {/* Month-wise table */}
+      {/* Month-wise table with editable COGS */}
       <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
         <div className="px-5 pt-5 pb-3">
           <h3 className="text-sm font-semibold text-zinc-900">Month-wise Revenue vs Profit</h3>
           <p className="text-xs text-zinc-400 mt-0.5">
-            Revenue (paid invoices) minus cost of goods sold = gross profit
+            Revenue (paid invoices) minus cost of goods sold = gross profit · hover a COGS value to edit it manually
           </p>
         </div>
-        <div className="overflow-x-auto">
-          <table className="w-full text-sm min-w-[600px]">
-            <thead>
-              <tr className="border-b border-zinc-100 bg-zinc-50/80">
-                <th className="px-5 py-2.5 text-left text-xs font-medium text-zinc-500">Month</th>
-                <th className="px-5 py-2.5 text-right text-xs font-medium text-zinc-500">Revenue</th>
-                <th className="px-5 py-2.5 text-right text-xs font-medium text-zinc-500">Cost of Goods</th>
-                <th className="px-5 py-2.5 text-right text-xs font-medium text-zinc-500">Gross Profit</th>
-                <th className="px-5 py-2.5 text-right text-xs font-medium text-zinc-500">Margin %</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-zinc-50">
-              {rows.map((row) => (
-                <tr key={row.month} className="hover:bg-zinc-50/40 transition-colors">
-                  <td className="px-5 py-3 text-sm font-medium text-zinc-800">{row.monthLabel}</td>
-                  <td className="px-5 py-3 text-right text-sm text-zinc-700 tabular-nums">
-                    {row.revenue > 0 ? formatCurrency(row.revenue) : <span className="text-zinc-300">—</span>}
-                  </td>
-                  <td className="px-5 py-3 text-right text-sm text-red-600 tabular-nums">
-                    {row.cogs > 0 ? formatCurrency(row.cogs) : <span className="text-zinc-300">—</span>}
-                  </td>
-                  <td className="px-5 py-3 text-right tabular-nums">
-                    <span className={`text-sm font-semibold ${row.grossProfit > 0 ? 'text-emerald-600' : row.grossProfit < 0 ? 'text-red-600' : 'text-zinc-300'}`}>
-                      {row.revenue > 0 ? formatCurrency(row.grossProfit) : '—'}
-                    </span>
-                  </td>
-                  <td className="px-5 py-3 text-right tabular-nums">
-                    {row.revenue > 0 ? (
-                      <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-semibold ${
-                        row.marginPct >= 30 ? 'bg-emerald-50 text-emerald-700' :
-                        row.marginPct >= 15 ? 'bg-amber-50 text-amber-700' :
-                        'bg-red-50 text-red-700'
-                      }`}>
-                        {row.marginPct}%
-                      </span>
-                    ) : <span className="text-zinc-300 text-sm">—</span>}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-            {/* Footer row with totals */}
-            <tfoot>
-              <tr className="border-t-2 border-zinc-200 bg-zinc-50">
-                <td className="px-5 py-3 text-xs font-bold text-zinc-600 uppercase tracking-wide">Total</td>
-                <td className="px-5 py-3 text-right text-sm font-bold text-zinc-900 tabular-nums">{formatCurrency(totRevenue)}</td>
-                <td className="px-5 py-3 text-right text-sm font-bold text-red-600 tabular-nums">{formatCurrency(totCogs)}</td>
-                <td className="px-5 py-3 text-right text-sm font-bold text-emerald-700 tabular-nums">{formatCurrency(totProfit)}</td>
-                <td className="px-5 py-3 text-right">
-                  <span className={`inline-flex items-center px-2 py-0.5 rounded-full text-xs font-bold ${
-                    avgMargin >= 30 ? 'bg-emerald-100 text-emerald-800' :
-                    avgMargin >= 15 ? 'bg-amber-100 text-amber-800' :
-                    'bg-red-100 text-red-800'
-                  }`}>
-                    {avgMargin}%
-                  </span>
-                </td>
-              </tr>
-            </tfoot>
-          </table>
-        </div>
+        <EditableCogsTable rows={rows} />
         {rows.every((r) => r.revenue === 0) && (
           <p className="px-5 py-8 text-center text-sm text-zinc-400">
             No paid invoices found in the last 12 months

@@ -1243,6 +1243,7 @@ export default function QuotationBuilder({
               'sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2',
               'sm:w-full sm:max-w-sm sm:rounded-2xl',
             )}
+            onKeyDown={(e) => e.stopPropagation()}
           >
             <div className="flex justify-center pt-3 pb-1 sm:hidden">
               <div className="w-10 h-1 rounded-full bg-zinc-300 dark:bg-zinc-700" />
@@ -1318,6 +1319,7 @@ export default function QuotationBuilder({
               'sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2',
               'sm:w-full sm:max-w-2xl sm:rounded-2xl sm:max-h-[90vh]',
             )}
+            onKeyDown={(e) => e.stopPropagation()}
           >
             {/* Drag handle (mobile) */}
             <div className="flex justify-center pt-3 pb-1 sm:hidden">

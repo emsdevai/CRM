@@ -91,6 +91,7 @@ function DialogModal({
             'w-full mx-4',
             size === 'lg' ? 'max-w-2xl' : 'max-w-xl',
           )}
+          onKeyDown={(e) => e.stopPropagation()}
         >
           <div className="flex items-start justify-between p-6 border-b border-zinc-100">
             <div>
@@ -548,7 +549,7 @@ export function InventoryClient({
       >
         <Dialog.Portal>
           <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm" />
-          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 bg-white rounded-2xl shadow-xl border border-zinc-200 w-full max-w-sm mx-4 p-6">
+          <Dialog.Content className="fixed left-1/2 top-1/2 z-50 -translate-x-1/2 -translate-y-1/2 bg-white rounded-2xl shadow-xl border border-zinc-200 w-full max-w-sm mx-4 p-6" onKeyDown={(e) => e.stopPropagation()}>
             <Dialog.Title className="text-base font-semibold text-zinc-900 mb-1">
               Delete Product
             </Dialog.Title>

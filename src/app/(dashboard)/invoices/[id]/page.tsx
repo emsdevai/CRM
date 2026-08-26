@@ -42,9 +42,10 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   const paymentCardType: string  = (invoice as any).payment_card_type ?? ''
   const cardSurchargePct: number = (invoice as any).card_surcharge_pct ?? 0
   const paymentMeta: Record<string, string> = (invoice as any).payment_meta ?? {}
-  // Card surcharge: flat % applied after GST, no GST on the card fee itself
+  // Card surcharge: flat % of post-GST total + 18% GST on the card fee
   const itemsGrand    = (invoice.subtotal ?? 0) - (invoice.discount_total ?? 0) + (invoice.gst_total ?? 0) + freightCharges
   const surchargeBase = cardSurchargePct > 0 ? itemsGrand * cardSurchargePct / 100 : 0
+  const surchargeGst  = surchargeBase > 0 ? surchargeBase * 0.18 : 0
   const cardSurcharge = surchargeBase
 
   // Stored address blocks (set via invoice edit) override live customer data
@@ -313,7 +314,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                   </tr>
                 )
               })}
-              {/* Card surcharge row — flat fee added after GST, no GST on the charge */}
+              {/* Card surcharge row — flat % of post-GST total + 18% GST on card fee */}
               {surchargeBase > 0 && (
                 <tr className="hover:bg-amber-50/30 bg-amber-50/20">
                   <td className="px-4 py-3 text-xs text-zinc-400">{items.length + 1}</td>
@@ -326,7 +327,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                         <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                           Card Processing Charge ({paymentCardType || 'Card'})
                         </span>
-                        <div className="text-xs text-zinc-400">{cardSurchargePct}% of invoice total (after GST)</div>
+                        <div className="text-xs text-zinc-400">{cardSurchargePct}% of total (after GST) + 18% GST on card charge</div>
                       </div>
                     </div>
                   </td>
@@ -371,6 +372,12 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               <div className="flex justify-between py-2">
                 <span className="text-zinc-500">Card Charge ({cardSurchargePct}%)</span>
                 <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(cardSurcharge)}</span>
+              </div>
+            )}
+            {surchargeGst > 0 && (
+              <div className="flex justify-between py-2">
+                <span className="text-zinc-500">GST on Card Charge (18%)</span>
+                <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(surchargeGst)}</span>
               </div>
             )}
             <div className="flex justify-between py-3.5 bg-zinc-50 dark:bg-zinc-800/60 rounded-lg px-3 -mx-1 mt-2">

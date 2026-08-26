@@ -1,5 +1,6 @@
 'use server'
 
+import { revalidatePath } from 'next/cache'
 import { createClient } from '@/lib/supabase/server'
 import type { Profile } from '@/lib/types/database'
 
@@ -379,6 +380,7 @@ export interface MonthlyFinancialRow {
   monthLabel: string // e.g. "Aug 2025"
   revenue: number
   cogs: number
+  cogsIsOverride: boolean  // true when manually overridden
   grossProfit: number
   marginPct: number
 }
@@ -436,6 +438,15 @@ export async function getMonthlyFinancials(): Promise<{
       }
     }
 
+    // Fetch COGS overrides
+    const { data: overrides } = await supabase
+      .from('monthly_cogs_overrides')
+      .select('month, cogs_override')
+    const overrideMap: Record<string, number> = {}
+    for (const ov of overrides ?? []) {
+      overrideMap[ov.month as string] = ov.cogs_override as number
+    }
+
     // Build sorted array for last 12 months (fill gaps with 0)
     const result: MonthlyFinancialRow[] = []
     const now = new Date()
@@ -444,13 +455,16 @@ export async function getMonthlyFinancials(): Promise<{
       const month = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
       const monthLabel = d.toLocaleDateString('en-IN', { month: 'short', year: 'numeric' })
       const rev  = Math.round(byMonth[month]?.revenue ?? 0)
-      const cogs = Math.round(byMonth[month]?.cogs ?? 0)
+      const cogsComputed = Math.round(byMonth[month]?.cogs ?? 0)
+      const cogsIsOverride = month in overrideMap
+      const cogs = cogsIsOverride ? Math.round(overrideMap[month]) : cogsComputed
       const gp   = rev - cogs
       result.push({
         month,
         monthLabel,
         revenue: rev,
         cogs,
+        cogsIsOverride,
         grossProfit: gp,
         marginPct: rev > 0 ? Math.round((gp / rev) * 1000) / 10 : 0,
       })
@@ -459,5 +473,33 @@ export async function getMonthlyFinancials(): Promise<{
     return { data: result, error: null }
   } catch (err) {
     return { data: [], error: err instanceof Error ? err.message : 'Unknown error' }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// updateMonthlyCogsOverride — upsert a manual COGS override for a month
+// ---------------------------------------------------------------------------
+export async function updateMonthlyCogsOverride(
+  month: string,
+  cogs: number | null,
+): Promise<{ error: string | null }> {
+  try {
+    const { supabase, user, profile } = await getCurrentUserProfile()
+    if (!user || !profile) return { error: 'Not authenticated' }
+    if (profile.role === 'salesperson') return { error: 'Access denied' }
+
+    if (cogs === null) {
+      // Clear override — revert to computed
+      await supabase.from('monthly_cogs_overrides').delete().eq('month', month)
+    } else {
+      await supabase
+        .from('monthly_cogs_overrides')
+        .upsert({ month, cogs_override: cogs }, { onConflict: 'month' })
+    }
+
+    revalidatePath('/analytics')
+    return { error: null }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : 'Unknown error' }
   }
 }

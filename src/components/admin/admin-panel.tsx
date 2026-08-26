@@ -256,6 +256,7 @@ function TeamTab({
               'flex flex-col max-h-[calc(100dvh-1rem)] sm:max-h-[90vh]',
               'focus:outline-none',
             )}
+            onKeyDown={(e) => e.stopPropagation()}
           >
             {/* Sticky header */}
             <div className="flex items-center justify-between px-6 pt-6 pb-4 flex-shrink-0 border-b border-zinc-100">

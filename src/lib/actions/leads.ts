@@ -339,6 +339,25 @@ export async function deleteLead(id: string): Promise<{ error: string | null }> 
 }
 
 // ---------------------------------------------------------------------------
+// deleteMultipleLeads (admin / manager only)
+// ---------------------------------------------------------------------------
+export async function deleteMultipleLeads(ids: string[]): Promise<{ error: string | null; deleted: number }> {
+  try {
+    if (!ids.length) return { error: null, deleted: 0 }
+    const { supabase, user, profile } = await getCurrentUserProfile()
+    if (!user || !profile) return { error: 'Not authenticated', deleted: 0 }
+    if (profile.role === 'salesperson') return { error: 'Insufficient permissions', deleted: 0 }
+
+    const { error, count } = await supabase.from('leads').delete({ count: 'exact' }).in('id', ids)
+    if (error) return { error: error.message, deleted: 0 }
+
+    return { error: null, deleted: count ?? ids.length }
+  } catch (err) {
+    return { error: err instanceof Error ? err.message : 'Unknown error', deleted: 0 }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // addLeadActivity
 // ---------------------------------------------------------------------------
 export async function addLeadActivity(
