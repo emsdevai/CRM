@@ -91,8 +91,13 @@ export async function GET(
   const gstTotal: number = (invoice.gst_total as number) ?? 0
   const cgst = gstTotal / 2
   const sgst = gstTotal / 2
-  const cardSurcharge = cardSurchargePct > 0 ? ((subtotal - discountTotal + gstTotal + freightCharges) * cardSurchargePct) / 100 : 0
-  const grandTotal: number = (invoice.grand_total as number) ?? (subtotal - discountTotal + gstTotal + freightCharges + cardSurcharge)
+  // Card surcharge: base on pre-surcharge total; 18% GST on the card fee
+  const itemsGrand      = subtotal - discountTotal + gstTotal + freightCharges
+  const surchargeBase   = cardSurchargePct > 0 ? itemsGrand * cardSurchargePct / 100 : 0
+  const surchargeGst    = surchargeBase * 0.18
+  const cardSurcharge   = surchargeBase + surchargeGst  // total card line inc. GST
+  const grandTotal: number = (invoice.grand_total as number) ?? (itemsGrand + cardSurcharge)
+  const paymentCardType: string = (invoice as any).payment_card_type ?? ''
 
   // Pre-fetch all product images server-side → embed as base64 so they print reliably
   const imageCache = await prefetchItemImages(items)
@@ -136,6 +141,24 @@ export async function GET(
       </tr>`
     })
     .join('')
+
+  // Card surcharge line item row (added after regular items)
+  const surchargeRow = surchargeBase > 0 ? `
+      <tr>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;font-size:12px;color:#888;text-align:center">${items.length + 1}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0">
+          <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3">Card Processing Charge (${paymentCardType || 'Card'})</div>
+          <div style="font-size:10px;color:#888;margin-top:2px">${cardSurchargePct}% of invoice total</div>
+        </td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#aaa">—</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:13px">1</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(surchargeBase)}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;color:#aaa">—</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(surchargeBase)}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555">18%</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(surchargeGst)}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;font-weight:600">${fmt(cardSurcharge)}</td>
+      </tr>` : ''
 
   const paymentStatusColor: Record<string, string> = {
     Paid: '#059669',
@@ -399,7 +422,7 @@ export async function GET(
         <th class="text-right" style="width:88px">Total</th>
       </tr>
     </thead>
-    <tbody>${itemRows}</tbody>
+    <tbody>${itemRows}${surchargeRow}</tbody>
   </table>
 
   <!-- ── Totals ─────────────────────────────────────────────────────────── -->
@@ -426,11 +449,6 @@ export async function GET(
       <tr>
         <td style="color:#555">Freight Charges</td>
         <td>${fmt(freightCharges)}</td>
-      </tr>` : ''}
-      ${cardSurcharge > 0 ? `
-      <tr>
-        <td style="color:#555">Card Surcharge (${cardSurchargePct}%)</td>
-        <td>${fmt(cardSurcharge)}</td>
       </tr>` : ''}
       <tr class="grand-total-row">
         <td>Grand Total</td>

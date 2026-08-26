@@ -41,9 +41,11 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   const paymentCardType: string  = (invoice as any).payment_card_type ?? ''
   const cardSurchargePct: number = (invoice as any).card_surcharge_pct ?? 0
   const paymentMeta: Record<string, string> = (invoice as any).payment_meta ?? {}
-  const cardSurcharge = cardSurchargePct > 0
-    ? (((invoice.subtotal ?? 0) - (invoice.discount_total ?? 0) + (invoice.gst_total ?? 0) + freightCharges) * cardSurchargePct) / 100
-    : 0
+  // Card surcharge: base applied on itemsGrand; 18% GST on top (matches server action)
+  const itemsGrand    = (invoice.subtotal ?? 0) - (invoice.discount_total ?? 0) + (invoice.gst_total ?? 0) + freightCharges
+  const surchargeBase = cardSurchargePct > 0 ? itemsGrand * cardSurchargePct / 100 : 0
+  const surchargeGst  = surchargeBase * 0.18
+  const cardSurcharge = surchargeBase + surchargeGst  // total card charge inc. GST
 
   // Stored address blocks (set via invoice edit) override live customer data
   const storedBilledTo: Record<string, string> | null = (invoice as any).billed_to ?? null
@@ -235,11 +237,6 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               Freight Charges: <span className="font-medium text-zinc-800 dark:text-zinc-200">{formatCurrency(freightCharges)}</span>
             </p>
           )}
-          {cardSurchargePct > 0 && (
-            <p className="text-sm text-zinc-500">
-              Card Surcharge ({cardSurchargePct}%): <span className="font-medium text-zinc-800 dark:text-zinc-200">{formatCurrency(cardSurcharge)}</span>
-            </p>
-          )}
         </div>
 
         {/* Line items table */}
@@ -308,6 +305,36 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                   </tr>
                 )
               })}
+              {/* Card surcharge row — shown as a line item with 18% GST */}
+              {surchargeBase > 0 && (
+                <tr className="hover:bg-amber-50/30">
+                  <td className="px-4 py-3 text-xs text-zinc-400">{items.length + 1}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-md bg-amber-50 border border-amber-100 flex-none flex items-center justify-center">
+                        <span className="text-amber-500 text-xs font-bold">%</span>
+                      </div>
+                      <div>
+                        <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
+                          Card Processing Charge ({paymentCardType || 'Card'})
+                        </span>
+                        <div className="text-xs text-zinc-400">{cardSurchargePct}% of invoice total</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-center text-xs text-zinc-400">—</td>
+                  <td className="px-4 py-3 text-xs text-zinc-400">—</td>
+                  <td className="px-4 py-3 text-right text-sm text-zinc-700">1</td>
+                  <td className="px-4 py-3 text-right text-sm text-zinc-700">{formatCurrency(surchargeBase)}</td>
+                  <td className="px-4 py-3 text-right text-sm text-zinc-400">—</td>
+                  <td className="px-4 py-3 text-right text-sm text-zinc-700">{formatCurrency(surchargeBase)}</td>
+                  <td className="px-4 py-3 text-right text-sm text-zinc-500">18%</td>
+                  <td className="px-4 py-3 text-right text-sm text-zinc-700">{formatCurrency(surchargeGst)}</td>
+                  <td className="px-4 py-3 text-right">
+                    <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{formatCurrency(cardSurcharge)}</span>
+                  </td>
+                </tr>
+              )}
             </tbody>
           </table>
         </div>
@@ -337,12 +364,6 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               <div className="flex justify-between py-2">
                 <span className="text-zinc-500">Freight</span>
                 <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(freightCharges)}</span>
-              </div>
-            )}
-            {cardSurcharge > 0 && (
-              <div className="flex justify-between py-2">
-                <span className="text-zinc-500">Card Surcharge ({cardSurchargePct}%)</span>
-                <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(cardSurcharge)}</span>
               </div>
             )}
             <div className="flex justify-between py-3.5 bg-zinc-50 dark:bg-zinc-800/60 rounded-lg px-3 -mx-1 mt-2">

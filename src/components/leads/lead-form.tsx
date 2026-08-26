@@ -1,10 +1,11 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { useForm, type Resolver } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { ChevronDown, ChevronUp, Loader2 } from 'lucide-react'
+import { ChevronDown, ChevronUp, Loader2, UserCheck } from 'lucide-react'
+import Link from 'next/link'
 import { leadSchema } from '@/lib/validations'
 import {
   LEAD_SOURCES,
@@ -19,6 +20,7 @@ import {
 import type { Lead, Profile } from '@/lib/types/database'
 import type { LeadFormValues } from '@/lib/validations'
 import { cn } from '@/lib/utils'
+import { createClient } from '@/lib/supabase/client'
 
 // Make source required in the form (DB allows null but UX enforces selection)
 const leadFormSchema = leadSchema.extend({
@@ -42,6 +44,23 @@ export function LeadForm({
   loading,
   salespeople,
 }: LeadFormProps) {
+  // ── Phone-to-customer deduplication (create mode only) ───────────────────
+  const [existingCustomer, setExistingCustomer] = useState<{ id: string; name: string } | null>(null)
+  const phoneDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  async function checkPhoneForCustomer(phone: string) {
+    const digits = phone.replace(/\D/g, '')
+    if (digits.length < 10) { setExistingCustomer(null); return }
+    const supabase = createClient()
+    const { data } = await supabase
+      .from('customers')
+      .select('id, name')
+      .or(`phone.eq.${digits},phone.eq.${phone.trim()}`)
+      .limit(1)
+      .maybeSingle()
+    setExistingCustomer(data ? { id: data.id as string, name: (data.name as string | null) ?? 'Customer' } : null)
+  }
+
   const [showDemographics, setShowDemographics] = useState(
     lead != null && Object.keys(lead.demographic ?? {}).some(k => {
       const d = lead.demographic as Record<string, unknown>
@@ -82,6 +101,16 @@ export function LeadForm({
   })
 
   const selectedCategories = watch('interested_categories') ?? []
+  const watchedPhone = watch('phone')
+
+  // Debounced customer phone check (only when creating a new lead)
+  useEffect(() => {
+    if (lead) return  // edit mode — skip
+    if (phoneDebounceRef.current) clearTimeout(phoneDebounceRef.current)
+    phoneDebounceRef.current = setTimeout(() => checkPhoneForCustomer(watchedPhone ?? ''), 500)
+    return () => { if (phoneDebounceRef.current) clearTimeout(phoneDebounceRef.current) }
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [watchedPhone, lead])
 
   function toggleCategory(value: string) {
     if (selectedCategories.includes(value)) {
@@ -179,6 +208,21 @@ export function LeadForm({
               className={inp(!!errors.phone)}
             />
             {err(errors.phone?.message)}
+            {/* Existing customer match — show only in create mode */}
+            {!lead && existingCustomer && (
+              <div className="mt-2 flex items-start gap-2 p-2.5 rounded-lg bg-emerald-50 border border-emerald-200">
+                <UserCheck className="w-4 h-4 text-emerald-600 mt-0.5 flex-shrink-0" />
+                <p className="text-xs text-emerald-800 flex-1">
+                  <span className="font-semibold">{existingCustomer.name}</span> is already a customer with this phone.{' '}
+                  <Link
+                    href={`/quotations/new?customerId=${existingCustomer.id}`}
+                    className="underline font-semibold hover:text-emerald-700"
+                  >
+                    Create quotation for them →
+                  </Link>
+                </p>
+              </div>
+            )}
           </div>
 
           {/* Source */}
