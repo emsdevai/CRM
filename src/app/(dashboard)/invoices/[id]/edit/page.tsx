@@ -22,7 +22,8 @@ export default async function InvoiceEditPage({ params }: PageProps) {
     .eq('id', user.id)
     .single()
 
-  if (profile?.role !== 'admin') redirect(`/invoices/${id}`)
+  // All roles can edit invoices (admin can delete/void; others can update freight, payment, items)
+  if (!user) redirect('/login')
 
   const { data: invoice, error } = await getInvoiceById(id)
   if (error || !invoice) notFound()

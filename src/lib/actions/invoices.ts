@@ -195,7 +195,8 @@ export async function updateInvoiceFull(
       .eq('id', user.id)
       .single()
 
-    if (profile?.role !== 'admin') return { error: 'Admin access required' }
+    // All authenticated users can update invoice details; only admin can delete
+    if (!profile) return { error: 'Unauthorized' }
 
     // Recalculate totals
     const calculated = input.items.map((item) => {

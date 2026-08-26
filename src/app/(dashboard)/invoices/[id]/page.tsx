@@ -102,21 +102,19 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               <Printer className="w-3.5 h-3.5" />
               Print
             </Link>
+            <Link
+              href={`/invoices/${id}/edit`}
+              className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors text-zinc-700 dark:text-zinc-300"
+            >
+              <Pencil className="w-3.5 h-3.5" />
+              Edit
+            </Link>
             {role === 'admin' && (
-              <>
-                <Link
-                  href={`/invoices/${id}/edit`}
-                  className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors text-zinc-700 dark:text-zinc-300"
-                >
-                  <Pencil className="w-3.5 h-3.5" />
-                  Edit
-                </Link>
-                <InvoiceAdminActions
-                  invoiceId={id}
-                  invoiceNo={invoice.invoice_no}
-                  afterDelete="list"
-                />
-              </>
+              <InvoiceAdminActions
+                invoiceId={id}
+                invoiceNo={invoice.invoice_no}
+                afterDelete="list"
+              />
             )}
           </div>
         }
@@ -133,7 +131,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
           </div>
           <div className="text-right">
             <div className="inline-flex items-center px-3 py-1 rounded-full bg-zinc-900 dark:bg-zinc-100 text-white dark:text-zinc-900 text-xs font-bold tracking-widest uppercase mb-2">
-              Tax Invoice
+              Proforma Invoice
             </div>
             <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{invoice.invoice_no}</p>
             <p className="text-sm text-zinc-500">Date: {formatDate(invoice.invoice_date)}</p>

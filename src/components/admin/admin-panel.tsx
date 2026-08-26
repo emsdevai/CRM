@@ -67,12 +67,12 @@ const inputCls = cn(
 // ---------------------------------------------------------------------------
 // TabTrigger
 // ---------------------------------------------------------------------------
-function TabTrigger({ value, icon: Icon, label }: { value: string; icon: React.ElementType; label: string }) {
+function TabTrigger({ value, icon: Icon, label, fullLabel }: { value: string; icon: React.ElementType; label: string; fullLabel?: string }) {
   return (
     <Tabs.Trigger
       value={value}
       className={cn(
-        'flex items-center gap-2 px-4 py-2.5 text-sm font-medium rounded-lg transition-colors',
+        'flex items-center gap-2 px-3 sm:px-4 py-2.5 text-sm font-medium rounded-lg transition-colors whitespace-nowrap flex-shrink-0',
         'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
         'data-[state=active]:bg-white data-[state=active]:text-zinc-900',
         'data-[state=active]:shadow-sm data-[state=active]:border data-[state=active]:border-zinc-200',
@@ -80,7 +80,8 @@ function TabTrigger({ value, icon: Icon, label }: { value: string; icon: React.E
       )}
     >
       <Icon className="w-4 h-4" aria-hidden="true" />
-      {label}
+      <span className="sm:hidden">{label}</span>
+      <span className="hidden sm:inline">{fullLabel ?? label}</span>
     </Tabs.Trigger>
   )
 }
@@ -135,10 +136,11 @@ function TeamTab({
         </p>
         <button
           onClick={openCreate}
-          className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
+          className="flex items-center gap-2 px-3 sm:px-4 py-2 text-sm font-medium text-white bg-blue-600 hover:bg-blue-700 rounded-lg transition-colors"
         >
           <Plus className="w-4 h-4" />
-          Add Team Member
+          <span className="sm:hidden">Add Member</span>
+          <span className="hidden sm:inline">Add Team Member</span>
         </button>
       </div>
 
@@ -722,11 +724,11 @@ export function AdminPanel({
   return (
     <Tabs.Root defaultValue="team" className="space-y-5">
       {/* Tab list */}
-      <Tabs.List className="bg-zinc-100 rounded-xl p-1 inline-flex gap-1 flex-wrap">
-        <TabTrigger value="team" icon={Users} label="Team Management" />
-        <TabTrigger value="discounts" icon={Percent} label="Discount Rules" />
-        <TabTrigger value="settings" icon={Building2} label="Business Settings" />
-        <TabTrigger value="data" icon={Download} label="Data & Reports" />
+      <Tabs.List className="bg-zinc-100 rounded-xl p-1 flex gap-1 overflow-x-auto scrollbar-none">
+        <TabTrigger value="team" icon={Users} label="Team" fullLabel="Team Management" />
+        <TabTrigger value="discounts" icon={Percent} label="Discounts" fullLabel="Discount Rules" />
+        <TabTrigger value="settings" icon={Building2} label="Settings" fullLabel="Business Settings" />
+        <TabTrigger value="data" icon={Download} label="Reports" fullLabel="Data & Reports" />
       </Tabs.List>
 
       {/* Team */}

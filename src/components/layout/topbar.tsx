@@ -1,8 +1,9 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { useRouter } from 'next/navigation'
-import { Menu, Search, X } from 'lucide-react'
+import { useRouter, usePathname } from 'next/navigation'
+import Link from 'next/link'
+import { ArrowLeft, Home, Menu, Search, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { cn, getInitials } from '@/lib/utils'
 import type { Profile } from '@/lib/types/database'
@@ -44,6 +45,11 @@ interface TopbarProps {
 // ---------------------------------------------------------------------------
 export function Topbar({ profile, onMenuToggle }: TopbarProps) {
   const router = useRouter()
+  const pathname = usePathname()
+  // Show back arrow on detail / sub-pages (depth > 1, e.g. /leads/[id], /invoices/[id]/edit)
+  const pathDepth = pathname.split('/').filter(Boolean).length
+  const isDetailPage = pathDepth > 1
+
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<SearchResult[]>([])
   const [searching, setSearching] = useState(false)
@@ -105,18 +111,18 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
       const [leadsRes, customersRes, productsRes] = await Promise.all([
         supabase
           .from('leads')
-          .select('id, name')
-          .ilike('name', pattern)
+          .select('id, name, phone')
+          .or(`name.ilike.${pattern},phone.ilike.${pattern}`)
           .limit(3),
         supabase
           .from('customers')
-          .select('id, name')
-          .ilike('name', pattern)
+          .select('id, name, phone')
+          .or(`name.ilike.${pattern},phone.ilike.${pattern},email.ilike.${pattern}`)
           .limit(3),
         supabase
           .from('products')
-          .select('id, name')
-          .ilike('name', pattern)
+          .select('id, name, sku')
+          .or(`name.ilike.${pattern},sku.ilike.${pattern}`)
           .limit(3),
       ])
 
@@ -179,20 +185,36 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
 
   return (
     <header className="h-16 bg-white border-b border-zinc-200 flex items-center px-4 gap-3 flex-shrink-0">
-      {/* ── Mobile hamburger ────────────────────────────────────────── */}
-      <button
-        type="button"
-        onClick={onMenuToggle}
-        className={cn(
-          'lg:hidden p-2 rounded-lg',
-          'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
-          'transition-colors focus-visible:outline-none',
-          'focus-visible:ring-2 focus-visible:ring-blue-700',
-        )}
-        aria-label="Open navigation menu"
-      >
-        <Menu className="w-5 h-5" aria-hidden="true" />
-      </button>
+      {/* ── Mobile: back arrow on detail pages, hamburger on top-level ── */}
+      {isDetailPage ? (
+        <button
+          type="button"
+          onClick={() => router.back()}
+          className={cn(
+            'lg:hidden p-2 rounded-lg',
+            'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
+            'transition-colors focus-visible:outline-none',
+            'focus-visible:ring-2 focus-visible:ring-blue-700',
+          )}
+          aria-label="Go back"
+        >
+          <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+        </button>
+      ) : (
+        <button
+          type="button"
+          onClick={onMenuToggle}
+          className={cn(
+            'lg:hidden p-2 rounded-lg',
+            'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
+            'transition-colors focus-visible:outline-none',
+            'focus-visible:ring-2 focus-visible:ring-blue-700',
+          )}
+          aria-label="Open navigation menu"
+        >
+          <Menu className="w-5 h-5" aria-hidden="true" />
+        </button>
+      )}
 
       {/* ── Global search ───────────────────────────────────────────── */}
       <div className="relative flex-1 max-w-xl">
@@ -303,6 +325,20 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
 
       {/* ── Right actions ────────────────────────────────────────────── */}
       <div className="flex items-center gap-2 ml-auto flex-shrink-0">
+        {/* Home button — mobile only (desktop has sidebar nav) */}
+        <Link
+          href="/dashboard"
+          className={cn(
+            'lg:hidden p-2 rounded-lg',
+            'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
+            'transition-colors focus-visible:outline-none',
+            'focus-visible:ring-2 focus-visible:ring-blue-700',
+          )}
+          aria-label="Go to dashboard"
+        >
+          <Home className="w-5 h-5" aria-hidden="true" />
+        </Link>
+
         {/* User avatar + name */}
         <div className="flex items-center gap-2.5 pl-1">
           <div

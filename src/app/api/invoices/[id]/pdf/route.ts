@@ -354,7 +354,7 @@ export async function GET(
     </div>
     <div style="text-align:right;display:flex;align-items:flex-start;gap:16px">
       <div>
-        <div class="invoice-badge">Tax Invoice</div>
+        <div class="invoice-badge">Proforma Invoice</div>
         <div class="invoice-number">${invoice.invoice_no}</div>
         <div class="invoice-date">Date: ${fmtDate(invoice.invoice_date)}</div>
       </div>

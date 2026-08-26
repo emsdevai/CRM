@@ -276,9 +276,8 @@ export async function createProduct(payload: Omit<ProductInsert, 'created_by'>):
     const { supabase, user, profile } = await getCurrentUserProfile()
     if (!user || !profile) return { data: null, error: 'Not authenticated' }
 
-    if (profile.role === 'salesperson') {
-      return { data: null, error: 'Insufficient permissions' }
-    }
+    // Salesperson can add products but cannot set cost price or margin
+    const isSalesperson = profile.role === 'salesperson'
 
     const insert: ProductInsert = {
       ...payload,
@@ -290,8 +289,8 @@ export async function createProduct(payload: Omit<ProductInsert, 'created_by'>):
       subcategory: payload.subcategory || null,
       family: payload.family || null,
       type: payload.type || null,
-      cost: payload.cost ?? null,      // already checked role !== 'salesperson' above
-      margin_pct: payload.margin_pct ?? null,
+      cost: isSalesperson ? null : (payload.cost ?? null),
+      margin_pct: isSalesperson ? null : (payload.margin_pct ?? null),
       metadata: payload.metadata ?? null,
     }
 

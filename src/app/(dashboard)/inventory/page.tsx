@@ -31,6 +31,8 @@ export default async function InventoryPage({ searchParams }: InventoryPageProps
 
   const isAdmin = profile.role === 'admin'
   const isAdminOrManager = profile.role === 'admin' || profile.role === 'manager'
+  // All roles can add individual products (salesperson can't set cost price — handled server-side)
+  const canAddProduct = true
 
   return (
     <Suspense fallback={<LoadingSpinner />}>
@@ -40,6 +42,7 @@ export default async function InventoryPage({ searchParams }: InventoryPageProps
         stats={stats}
         isAdmin={isAdmin}
         isAdminOrManager={isAdminOrManager}
+        canAddProduct={canAddProduct}
         currentFilters={{ category, type, stockStatus, search }}
       />
     </Suspense>

@@ -942,9 +942,11 @@ export async function updateQuotationFull(
     if (!quotation) return { error: 'Quotation not found' }
 
     const isAdmin = profile?.role === 'admin'
-    const isOwnerAndDraft = quotation.created_by === user.id && quotation.stage === 'Draft'
-    if (!isAdmin && !isOwnerAndDraft) {
-      return { error: 'Only admins or the owner of a Draft quotation can edit it' }
+    const isManagerOrAdmin = profile?.role === 'admin' || profile?.role === 'manager'
+    const finalStages = ['Converted', 'Rejected']
+    const isOwnerEditableStage = quotation.created_by === user.id && !finalStages.includes(quotation.stage as string)
+    if (!isManagerOrAdmin && !isOwnerEditableStage) {
+      return { error: 'You can only edit quotations you created that have not been converted or rejected' }
     }
 
     if (input.items.length === 0) return { error: 'Add at least one item' }

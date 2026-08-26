@@ -73,7 +73,10 @@ export default async function QuotationDetailPage({ params }: PageProps) {
               Download PDF
             </Link>
             <QuotationStageBadge stage={quotation.stage} />
-            {(quotation.stage === 'Draft' || role === 'admin') && (
+            {/* Admin/manager can always edit; salesperson can edit their own non-final quotations */}
+            {(role === 'admin' || role === 'manager' ||
+              (quotation.created_by === user.id && !['Converted', 'Rejected'].includes(quotation.stage as string))
+            ) && (
               <Link
                 href={`/quotations/${id}/edit`}
                 className="px-3 py-1.5 text-sm font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors text-zinc-600 dark:text-zinc-300"

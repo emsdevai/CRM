@@ -47,6 +47,7 @@ interface InventoryClientProps {
   stats: InventoryStats
   isAdmin: boolean
   isAdminOrManager: boolean
+  canAddProduct?: boolean
   currentFilters: {
     category?: string
     type?: string
@@ -152,6 +153,7 @@ export function InventoryClient({
   stats,
   isAdmin,
   isAdminOrManager,
+  canAddProduct = false,
   currentFilters,
 }: InventoryClientProps) {
   const router = useRouter()
@@ -292,25 +294,29 @@ export function InventoryClient({
           </p>
         </div>
 
-        {isAdminOrManager && (
+        {(isAdminOrManager || canAddProduct) && (
           <div className="flex items-center gap-2 flex-shrink-0">
-            <button
-              type="button"
-              onClick={() => setImportOpen(true)}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-zinc-700 border border-zinc-300 bg-white hover:bg-zinc-50 transition-colors"
-            >
-              <Upload className="w-4 h-4" />
-              Import CSV
-            </button>
+            {isAdminOrManager && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => setImportOpen(true)}
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-zinc-700 border border-zinc-300 bg-white hover:bg-zinc-50 transition-colors"
+                >
+                  <Upload className="w-4 h-4" />
+                  Import CSV
+                </button>
 
-            <button
-              type="button"
-              onClick={() => router.push('/scan?mode=custom')}
-              className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-amber-700 border border-amber-300 bg-amber-50 hover:bg-amber-100 transition-colors"
-            >
-              <Plus className="w-4 h-4" />
-              Add Customised
-            </button>
+                <button
+                  type="button"
+                  onClick={() => router.push('/scan?mode=custom')}
+                  className="inline-flex items-center gap-2 px-3 py-2 rounded-lg text-sm font-medium text-amber-700 border border-amber-300 bg-amber-50 hover:bg-amber-100 transition-colors"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Customised
+                </button>
+              </>
+            )}
 
             <button
               type="button"
@@ -460,7 +466,7 @@ export function InventoryClient({
               ? 'Try adjusting your filters'
               : 'Add your first product to get started'}
           </p>
-          {isAdminOrManager && !Object.values(currentFilters).some(Boolean) && (
+          {(isAdminOrManager || canAddProduct) && !Object.values(currentFilters).some(Boolean) && (
             <button
               type="button"
               onClick={() => setAddOpen(true)}
