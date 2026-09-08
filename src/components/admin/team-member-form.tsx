@@ -5,7 +5,7 @@ import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { toast } from 'sonner'
-import { Loader2 } from 'lucide-react'
+import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { createTeamMember, updateTeamMember } from '@/lib/actions/admin'
 import { cn } from '@/lib/utils'
 import type { Profile, Role } from '@/lib/types/database'
@@ -89,7 +89,8 @@ export function TeamMemberForm({
   onCancel,
 }: TeamMemberFormProps) {
   const isEdit = mode === 'edit'
-  const [submitting, setSubmitting] = useState(false)
+  const [submitting,    setSubmitting]    = useState(false)
+  const [showPassword,  setShowPassword]  = useState(false)
 
   const {
     register,
@@ -201,13 +202,26 @@ export function TeamMemberForm({
       {/* Password — create only */}
       {!isEdit && (
         <Field label="Password" required error={(errors as any).password?.message}>
-          <input
-            {...register('password')}
-            type="password"
-            className={inputCls}
-            placeholder="Minimum 8 characters"
-            disabled={submitting}
-          />
+          <div className="relative">
+            <input
+              {...register('password')}
+              type={showPassword ? 'text' : 'password'}
+              className={cn(inputCls, 'pr-10')}
+              placeholder="Minimum 8 characters"
+              disabled={submitting}
+            />
+            <button
+              type="button"
+              tabIndex={-1}
+              onClick={() => setShowPassword((v) => !v)}
+              className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 transition-colors focus:outline-none"
+              aria-label={showPassword ? 'Hide password' : 'Show password'}
+            >
+              {showPassword
+                ? <EyeOff className="w-4 h-4" />
+                : <Eye className="w-4 h-4" />}
+            </button>
+          </div>
         </Field>
       )}
 
