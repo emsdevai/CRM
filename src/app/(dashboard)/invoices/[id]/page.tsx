@@ -314,10 +314,31 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                   </tr>
                 )
               })}
+              {/* Freight charges row */}
+              {freightCharges > 0 && (
+                <tr className="hover:bg-blue-50/30 bg-blue-50/10">
+                  <td className="px-4 py-3 text-xs text-zinc-400">{items.length + 1}</td>
+                  <td className="px-4 py-3" colSpan={6}>
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-md bg-blue-50 border border-blue-100 flex-none flex items-center justify-center">
+                        <span className="text-blue-500 text-xs font-bold">🚚</span>
+                      </div>
+                      <div>
+                        <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">Freight / Delivery Charges</span>
+                        <div className="text-xs text-zinc-400">Shipping and handling</div>
+                      </div>
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-right text-sm text-zinc-400" colSpan={3}>—</td>
+                  <td className="px-4 py-3 text-right">
+                    <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">{formatCurrency(freightCharges)}</span>
+                  </td>
+                </tr>
+              )}
               {/* Card surcharge row — flat % of post-GST total + 18% GST on card fee */}
               {surchargeBase > 0 && (
                 <tr className="hover:bg-amber-50/30 bg-amber-50/20">
-                  <td className="px-4 py-3 text-xs text-zinc-400">{items.length + 1}</td>
+                  <td className="px-4 py-3 text-xs text-zinc-400">{items.length + (freightCharges > 0 ? 2 : 1)}</td>
                   <td className="px-4 py-3" colSpan={6}>
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-md bg-amber-50 border border-amber-100 flex-none flex items-center justify-center">

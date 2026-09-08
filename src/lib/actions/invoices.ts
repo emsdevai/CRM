@@ -174,6 +174,7 @@ export async function updateInvoiceFull(
     customer_id?: string | null
     invoice_date?: string
     notes?: string | null
+    freight_charges?: number
     payment_method?: string | null
     payment_card_type?: string | null
     card_surcharge_pct?: number
@@ -211,12 +212,14 @@ export async function updateInvoiceFull(
     const discountTotal = calculated.reduce((s, i) => s + i.lineDiscount, 0)
     const itemsGstTotal = calculated.reduce((s, i) => s + i.gstAmt,       0)
     const itemsGrand    = calculated.reduce((s, i) => s + i.lineTotal,    0)
-    // Card surcharge: flat % of post-GST total, then 18% GST applied on the card fee
+    // Freight charges
+    const freightCharges = input.freight_charges ?? 0
+    // Card surcharge: flat % of post-GST total (incl. freight), then 18% GST applied on the card fee
     const surchargePct   = input.card_surcharge_pct ?? 0
-    const surchargeBase  = surchargePct > 0 ? itemsGrand * surchargePct / 100 : 0
+    const surchargeBase  = surchargePct > 0 ? (itemsGrand + freightCharges) * surchargePct / 100 : 0
     const surchargeGst   = surchargeBase > 0 ? Math.round(surchargeBase * 18) / 100 : 0
     const gstTotal       = itemsGstTotal  // items GST only; card surcharge GST stored in grand_total
-    const grandTotal     = itemsGrand + surchargeBase + surchargeGst
+    const grandTotal     = itemsGrand + freightCharges + surchargeBase + surchargeGst
 
     // Update invoice header
     const headerUpdate: Record<string, unknown> = {
@@ -224,6 +227,7 @@ export async function updateInvoiceFull(
     }
     if (input.customer_id        !== undefined) headerUpdate.customer_id        = input.customer_id
     if (input.invoice_date)                     headerUpdate.invoice_date        = input.invoice_date
+    if (input.freight_charges    !== undefined) headerUpdate.freight_charges     = freightCharges
     if (input.payment_method     !== undefined) headerUpdate.payment_method      = input.payment_method
     if (input.payment_card_type  !== undefined) headerUpdate.payment_card_type   = input.payment_card_type
     if (input.card_surcharge_pct !== undefined) headerUpdate.card_surcharge_pct  = surchargePct

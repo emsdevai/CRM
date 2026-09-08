@@ -73,6 +73,7 @@ interface InvoiceEditFormProps {
   initialDate: string
   initialCustomerId: string | null
   initialCustomerName: string | null
+  initialFreightCharges: number
   initialPaymentMethod: string | null
   initialPaymentCardType: string | null
   initialCardSurchargePct: number
@@ -415,6 +416,7 @@ export function InvoiceEditForm({
   initialDate,
   initialCustomerId,
   initialCustomerName,
+  initialFreightCharges,
   initialPaymentMethod,
   initialPaymentCardType,
   initialCardSurchargePct,
@@ -427,10 +429,11 @@ export function InvoiceEditForm({
   const router = useRouter()
 
   // Basic fields
-  const [customerId,   setCustomerId]   = useState<string | null>(initialCustomerId)
-  const [customerName, setCustomerName] = useState<string | null>(initialCustomerName)
-  const [invoiceDate,  setInvoiceDate]  = useState(initialDate.slice(0, 10))
-  const [saving,       setSaving]       = useState(false)
+  const [customerId,      setCustomerId]      = useState<string | null>(initialCustomerId)
+  const [customerName,    setCustomerName]    = useState<string | null>(initialCustomerName)
+  const [invoiceDate,     setInvoiceDate]     = useState(initialDate.slice(0, 10))
+  const [freightCharges,  setFreightCharges]  = useState<number>(initialFreightCharges)
+  const [saving,          setSaving]          = useState(false)
 
   // Address blocks
   const [billedTo,      setBilledTo]      = useState<AddressBlock>(initialBilledTo ?? EMPTY_ADDRESS)
@@ -493,8 +496,9 @@ export function InvoiceEditForm({
     },
     { subtotal: 0, discount: 0, gst: 0, grand: 0 },
   )
-  const surchargeAmt      = paymentMethod === 'Card' && surchargePct > 0 ? totals.grand * surchargePct / 100 : 0
-  const grandWithSurcharge = totals.grand + surchargeAmt
+  const surchargeAmt      = paymentMethod === 'Card' && surchargePct > 0 ? (totals.grand + freightCharges) * surchargePct / 100 : 0
+  const surchargeGst      = surchargeAmt > 0 ? surchargeAmt * 0.18 : 0
+  const grandWithSurcharge = totals.grand + freightCharges + surchargeAmt + surchargeGst
 
   async function handleSave() {
     if (items.length === 0) { toast.error('Add at least one item'); return }
@@ -507,6 +511,7 @@ export function InvoiceEditForm({
     const { error } = await updateInvoiceFull(invoiceId, {
       customer_id:         customerId,
       invoice_date:        invoiceDate,
+      freight_charges:     freightCharges,
       payment_method:      paymentMethod      || null,
       payment_card_type:   cardType           || null,
       card_surcharge_pct:  paymentMethod === 'Card' ? surchargePct : 0,
@@ -687,6 +692,29 @@ export function InvoiceEditForm({
         </div>
       </div>
 
+      {/* ── Freight Charges ──────────────────────────────────────────────── */}
+      <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-700 p-5">
+        <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-4">Freight / Delivery Charges</h2>
+        <div className="flex items-center gap-3">
+          <div className="relative w-48">
+            <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 text-sm pointer-events-none">₹</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={freightCharges === 0 ? '' : String(freightCharges)}
+              onChange={(e) => {
+                const v = parseFloat(e.target.value.replace(/[^0-9.]/g, ''))
+                setFreightCharges(isNaN(v) ? 0 : Math.max(0, v))
+              }}
+              placeholder="0"
+              className={cn(inputCls, 'pl-7')}
+              disabled={saving}
+            />
+          </div>
+          <p className="text-xs text-zinc-400">Leave 0 if no freight charges apply</p>
+        </div>
+      </div>
+
       {/* ── Totals ───────────────────────────────────────────────────────── */}
       <div className="flex justify-end">
         <div className="w-72 text-sm divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl overflow-hidden">
@@ -704,10 +732,22 @@ export function InvoiceEditForm({
             <span className="text-zinc-500">GST</span>
             <span className="font-medium">{formatCurrency(totals.gst)}</span>
           </div>
+          {freightCharges > 0 && (
+            <div className="flex justify-between px-4 py-2 bg-blue-50/40 dark:bg-blue-900/10">
+              <span className="text-blue-700 dark:text-blue-400">Freight Charges</span>
+              <span className="font-medium text-blue-700 dark:text-blue-400">+{formatCurrency(freightCharges)}</span>
+            </div>
+          )}
           {surchargeAmt > 0 && (
             <div className="flex justify-between px-4 py-2 bg-amber-50/60 dark:bg-amber-900/10">
               <span className="text-amber-700 dark:text-amber-400">Card Surcharge ({surchargePct}%)</span>
               <span className="font-medium text-amber-700 dark:text-amber-400">+{formatCurrency(surchargeAmt)}</span>
+            </div>
+          )}
+          {surchargeGst > 0 && (
+            <div className="flex justify-between px-4 py-2 bg-amber-50/40 dark:bg-amber-900/10">
+              <span className="text-amber-700 dark:text-amber-400">GST on Card (18%)</span>
+              <span className="font-medium text-amber-700 dark:text-amber-400">+{formatCurrency(surchargeGst)}</span>
             </div>
           )}
           <div className="flex justify-between px-4 py-3 bg-zinc-50 dark:bg-zinc-800/50">
