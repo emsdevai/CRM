@@ -90,26 +90,25 @@ export default async function CustomersPage({
   const { data: customersData } = await listQuery
   const customers = (customersData ?? []) as Customer[]
 
-  // ── Order count per customer ──────────────────────────────────────────────
-  // Fetch invoice counts for these customers in one query
+  // ── Order count + last order date per customer ───────────────────────────
   const customerIds = customers.map(c => c.id)
   let orderCounts: Record<string, number> = {}
+  let lastOrderDates: Record<string, string> = {}
 
   if (customerIds.length > 0) {
     const { data: invoiceData } = await supabase
       .from('invoices')
-      .select('customer_id')
+      .select('customer_id, invoice_date')
       .in('customer_id', customerIds)
+      .order('invoice_date', { ascending: false })
 
-    orderCounts = (invoiceData ?? []).reduce<Record<string, number>>(
-      (acc, inv) => {
-        if (inv.customer_id) {
-          acc[inv.customer_id] = (acc[inv.customer_id] ?? 0) + 1
-        }
-        return acc
-      },
-      {},
-    )
+    ;(invoiceData ?? []).forEach((inv) => {
+      const cid = inv.customer_id as string
+      if (!cid) return
+      orderCounts[cid] = (orderCounts[cid] ?? 0) + 1
+      // first occurrence per customer is already the latest (sorted desc)
+      if (!lastOrderDates[cid]) lastOrderDates[cid] = inv.invoice_date as string
+    })
   }
 
   // ── Stat card helper ──────────────────────────────────────────────────────
@@ -188,14 +187,14 @@ export default async function CustomersPage({
       {/* ── Customer Table ─────────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
         {/* Header */}
-        <div className="hidden sm:grid grid-cols-[auto_2fr_1fr_1fr_auto_auto_minmax(9rem,auto)] items-center gap-4 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200">
+        <div className="hidden sm:grid grid-cols-[minmax(10rem,auto)_2fr_1fr_1fr_5rem_8rem_minmax(9rem,auto)] items-center gap-4 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200">
           {[
             { label: 'Customer#',   cls: '' },
             { label: 'Name & Email', cls: '' },
             { label: 'City',         cls: '' },
             { label: 'Total Spent',  cls: 'text-right' },
             { label: 'Orders',       cls: 'text-center' },
-            { label: 'Since',        cls: '' },
+            { label: 'Last Order',   cls: '' },
             { label: 'Actions',      cls: 'text-right' },
           ].map(({ label, cls }, i) => (
             <span
@@ -218,7 +217,7 @@ export default async function CustomersPage({
             {customers.map(customer => (
               <div
                 key={customer.id}
-                className="grid grid-cols-1 sm:grid-cols-[auto_2fr_1fr_1fr_auto_auto_minmax(9rem,auto)] items-center gap-3 sm:gap-4 px-4 py-3.5 hover:bg-zinc-50 transition-colors"
+                className="grid grid-cols-1 sm:grid-cols-[minmax(10rem,auto)_2fr_1fr_1fr_5rem_8rem_minmax(9rem,auto)] items-center gap-3 sm:gap-4 px-4 py-3.5 hover:bg-zinc-50 transition-colors"
               >
                 {/* Customer number */}
                 <div className="hidden sm:block">
@@ -265,10 +264,12 @@ export default async function CustomersPage({
                   </span>
                 </div>
 
-                {/* Since */}
+                {/* Last Order */}
                 <div className="hidden sm:block">
                   <span className="text-xs text-zinc-400">
-                    {formatDate(customer.created_at)}
+                    {lastOrderDates[customer.id]
+                      ? formatDate(lastOrderDates[customer.id])
+                      : '—'}
                   </span>
                 </div>
 
