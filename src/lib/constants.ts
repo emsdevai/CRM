@@ -179,20 +179,12 @@ export const PRODUCT_TYPES = ['existing', 'new', 'customized'] as const
 
 export const FAMILY_MATERIALS = [
   'Wooden',
+  'Upholstery',
   'Solid Wood',
   'Engineered Wood',
   'Plywood',
-  'Sheesham Wood',
-  'Acacia Wood',
-  'Upholstery',
-  'Fabric Upholstered',
-  'Leatherette',
-  'Velvet',
   'Metal + Wooden',
-  'Metal & Glass',
   'Mesh / Cushion',
-  'Mesh & Metal',
-  'Rattan / Cane',
 ] as const
 
 // ---------------------------------------------------------------------------
