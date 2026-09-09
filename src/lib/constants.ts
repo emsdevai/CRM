@@ -178,15 +178,21 @@ export const PAYMENT_STATUSES = ['Pending', 'Partially Paid', 'Paid'] as const
 export const PRODUCT_TYPES = ['existing', 'new', 'customized'] as const
 
 export const FAMILY_MATERIALS = [
-  'Fabric Upholstered',
-  'Sheesham Wood',
-  'Leatherette',
+  'Wooden',
+  'Solid Wood',
   'Engineered Wood',
-  'Rattan / Cane',
-  'Metal & Glass',
-  'Mesh & Metal',
-  'Velvet',
+  'Plywood',
+  'Sheesham Wood',
   'Acacia Wood',
+  'Upholstery',
+  'Fabric Upholstered',
+  'Leatherette',
+  'Velvet',
+  'Metal + Wooden',
+  'Metal & Glass',
+  'Mesh / Cushion',
+  'Mesh & Metal',
+  'Rattan / Cane',
 ] as const
 
 // ---------------------------------------------------------------------------
