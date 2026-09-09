@@ -174,10 +174,14 @@ export function InventoryClient({
   const [deleteLoading, setDeleteLoading] = useState(false)
 
   // ── QR batch selection ────────────────────────────────────────────────────
+  const [selectionMode, setSelectionMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
   // When non-null, hidden QRCodeSVG elements are rendered; useEffect then builds the print window
   const [batchQrQueue, setBatchQrQueue] = useState<Product[] | null>(null)
   const [batchDownloading, setBatchDownloading] = useState(false)
+
+  function enterSelectionMode() { setSelectionMode(true) }
+  function exitSelectionMode() { setSelectionMode(false); setSelectedIds(new Set()) }
 
   const toggleOne = useCallback((id: string) => {
     setSelectedIds(prev => {
@@ -303,6 +307,8 @@ export function InventoryClient({
       } finally {
         setBatchQrQueue(null)
         setBatchDownloading(false)
+        setSelectionMode(false)
+        setSelectedIds(new Set())
       }
     }
 
@@ -558,32 +564,58 @@ export function InventoryClient({
           <option value="out">Out of Stock</option>
         </select>
 
-        {/* View toggle */}
-        <div className="flex items-center gap-1 rounded-lg border border-zinc-200 p-1 bg-white ml-auto">
-          <button
-            type="button"
-            onClick={() => setViewMode('table')}
-            className={cn(
-              'p-1.5 rounded',
-              viewMode === 'table'
-                ? 'bg-zinc-100 text-zinc-900'
-                : 'text-zinc-400 hover:text-zinc-600',
-            )}
-          >
-            <List className="w-4 h-4" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setViewMode('grid')}
-            className={cn(
-              'p-1.5 rounded',
-              viewMode === 'grid'
-                ? 'bg-zinc-100 text-zinc-900'
-                : 'text-zinc-400 hover:text-zinc-600',
-            )}
-          >
-            <LayoutGrid className="w-4 h-4" />
-          </button>
+        {/* View toggle + QR select mode button */}
+        <div className="flex items-center gap-2 ml-auto">
+          {/* QR select mode toggle */}
+          {products.length > 0 && (
+            selectionMode ? (
+              <button
+                type="button"
+                onClick={exitSelectionMode}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-red-700 border border-red-200 bg-red-50 hover:bg-red-100 transition-colors"
+              >
+                <X className="w-3.5 h-3.5" />
+                Cancel Selection
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={enterSelectionMode}
+                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-sm font-medium text-violet-700 border border-violet-200 bg-violet-50 hover:bg-violet-100 transition-colors"
+              >
+                <QrCode className="w-3.5 h-3.5" />
+                Select for QR
+              </button>
+            )
+          )}
+
+          {/* Table / Grid view toggle */}
+          <div className="flex items-center gap-1 rounded-lg border border-zinc-200 p-1 bg-white">
+            <button
+              type="button"
+              onClick={() => setViewMode('table')}
+              className={cn(
+                'p-1.5 rounded',
+                viewMode === 'table'
+                  ? 'bg-zinc-100 text-zinc-900'
+                  : 'text-zinc-400 hover:text-zinc-600',
+              )}
+            >
+              <List className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setViewMode('grid')}
+              className={cn(
+                'p-1.5 rounded',
+                viewMode === 'grid'
+                  ? 'bg-zinc-100 text-zinc-900'
+                  : 'text-zinc-400 hover:text-zinc-600',
+              )}
+            >
+              <LayoutGrid className="w-4 h-4" />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -625,6 +657,7 @@ export function InventoryClient({
           isAdminOrManager={isAdminOrManager}
           onEdit={setEditProduct}
           onDelete={setDeleteId}
+          selectionMode={selectionMode}
           selectedIds={selectedIds}
           onToggleOne={toggleOne}
           onToggleAll={toggleAll}
@@ -638,24 +671,29 @@ export function InventoryClient({
           isAdminOrManager={isAdminOrManager}
           onEdit={setEditProduct}
           onDelete={setDeleteId}
+          selectionMode={selectionMode}
           selectedIds={selectedIds}
           onToggleOne={toggleOne}
         />
       )}
 
-      {/* ── Floating QR batch action bar ─────────────────────────────────── */}
-      {selectedIds.size > 0 && (
-        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 bg-zinc-900 text-white rounded-2xl px-4 py-3 shadow-2xl border border-zinc-700 animate-in slide-in-from-bottom-2 duration-200">
+      {/* ── Floating QR batch action bar — shown in selection mode ─────────── */}
+      {selectionMode && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 bg-zinc-900 text-white rounded-2xl px-4 py-3 shadow-2xl border border-zinc-700 animate-in slide-in-from-bottom-2 duration-200 whitespace-nowrap">
           <QrCode className="w-4 h-4 text-zinc-400 flex-shrink-0" />
-          <span className="text-sm font-medium pr-1">
-            {selectedIds.size} product{selectedIds.size > 1 ? 's' : ''} selected
-          </span>
+          {selectedIds.size === 0 ? (
+            <span className="text-sm text-zinc-400 pr-1">Select products to download QR</span>
+          ) : (
+            <span className="text-sm font-medium pr-1">
+              {selectedIds.size} product{selectedIds.size > 1 ? 's' : ''} selected
+            </span>
+          )}
           <div className="w-px h-5 bg-zinc-700 mx-1" />
           <button
             type="button"
             onClick={handleBatchDownload}
-            disabled={batchDownloading}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 hover:bg-blue-500 transition-colors disabled:opacity-60"
+            disabled={batchDownloading || selectedIds.size === 0}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 hover:bg-blue-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
           >
             {batchDownloading
               ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -664,9 +702,9 @@ export function InventoryClient({
           </button>
           <button
             type="button"
-            onClick={() => setSelectedIds(new Set())}
+            onClick={exitSelectionMode}
             className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
-            title="Clear selection"
+            title="Cancel"
           >
             <X className="w-4 h-4" />
           </button>
@@ -787,6 +825,7 @@ function TableView({
   isAdminOrManager,
   onEdit,
   onDelete,
+  selectionMode,
   selectedIds,
   onToggleOne,
   onToggleAll,
@@ -798,6 +837,7 @@ function TableView({
   isAdminOrManager: boolean
   onEdit: (p: Product) => void
   onDelete: (id: string) => void
+  selectionMode: boolean
   selectedIds: Set<string>
   onToggleOne: (id: string) => void
   onToggleAll: () => void
@@ -810,17 +850,19 @@ function TableView({
         <table className="w-full text-sm">
           <thead className="border-b border-zinc-100 bg-zinc-50/80">
             <tr>
-              {/* Select-all checkbox */}
-              <th className="pl-4 pr-2 py-3 w-8">
-                <input
-                  type="checkbox"
-                  checked={allSelected}
-                  ref={(el) => { if (el) el.indeterminate = someSelected }}
-                  onChange={onToggleAll}
-                  className="w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                  title="Select all"
-                />
-              </th>
+              {/* Select-all checkbox — only in selection mode */}
+              {selectionMode && (
+                <th className="pl-4 pr-2 py-3 w-8">
+                  <input
+                    type="checkbox"
+                    checked={allSelected}
+                    ref={(el) => { if (el) el.indeterminate = someSelected }}
+                    onChange={onToggleAll}
+                    className="w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                    title="Select all"
+                  />
+                </th>
+              )}
               <th className="px-4 py-3 text-left text-xs font-semibold text-zinc-500 uppercase tracking-wide">
                 Product
               </th>
@@ -862,18 +904,20 @@ function TableView({
                 key={product.id}
                 className={cn(
                   'hover:bg-zinc-50/60 transition-colors',
-                  selectedIds.has(product.id) && 'bg-blue-50/40',
+                  selectionMode && selectedIds.has(product.id) && 'bg-blue-50/40',
                 )}
               >
-                {/* Row checkbox */}
-                <td className="pl-4 pr-2 py-3 w-8">
-                  <input
-                    type="checkbox"
-                    checked={selectedIds.has(product.id)}
-                    onChange={() => onToggleOne(product.id)}
-                    className="w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
-                  />
-                </td>
+                {/* Row checkbox — only in selection mode */}
+                {selectionMode && (
+                  <td className="pl-4 pr-2 py-3 w-8">
+                    <input
+                      type="checkbox"
+                      checked={selectedIds.has(product.id)}
+                      onChange={() => onToggleOne(product.id)}
+                      className="w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                    />
+                  </td>
+                )}
                 {/* Image + Name */}
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-3">
@@ -996,6 +1040,7 @@ function GridView({
   isAdminOrManager,
   onEdit,
   onDelete,
+  selectionMode,
   selectedIds,
   onToggleOne,
 }: {
@@ -1004,6 +1049,7 @@ function GridView({
   isAdminOrManager: boolean
   onEdit: (p: Product) => void
   onDelete: (id: string) => void
+  selectionMode: boolean
   selectedIds: Set<string>
   onToggleOne: (id: string) => void
 }) {
@@ -1014,7 +1060,7 @@ function GridView({
           key={product.id}
           className={cn(
             'bg-white rounded-xl border overflow-hidden hover:shadow-sm transition-shadow group',
-            selectedIds.has(product.id)
+            selectionMode && selectedIds.has(product.id)
               ? 'border-blue-400 ring-2 ring-blue-200'
               : 'border-zinc-200',
           )}
@@ -1034,16 +1080,18 @@ function GridView({
               </div>
             )}
 
-            {/* Select checkbox — top-left */}
-            <div className="absolute top-2 left-2">
-              <input
-                type="checkbox"
-                checked={selectedIds.has(product.id)}
-                onChange={() => onToggleOne(product.id)}
-                className="w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer shadow-sm bg-white/90"
-                onClick={(e) => e.stopPropagation()}
-              />
-            </div>
+            {/* Select checkbox — top-left, only in selection mode */}
+            {selectionMode && (
+              <div className="absolute top-2 left-2">
+                <input
+                  type="checkbox"
+                  checked={selectedIds.has(product.id)}
+                  onChange={() => onToggleOne(product.id)}
+                  className="w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer shadow-sm bg-white/90"
+                  onClick={(e) => e.stopPropagation()}
+                />
+              </div>
+            )}
 
             {/* Overlay actions */}
             {isAdminOrManager && (
