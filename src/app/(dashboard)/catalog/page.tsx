@@ -520,7 +520,6 @@ function ProductCard({
             <p className="text-sm font-bold text-zinc-900">
               {formatCurrency(product.price)}
             </p>
-            <p className="text-xs text-zinc-400">+{product.gst_pct}% GST</p>
           </div>
 
           {canSeeMargin && product.margin_pct != null && (

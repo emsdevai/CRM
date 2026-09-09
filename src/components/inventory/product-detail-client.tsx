@@ -13,7 +13,6 @@ import {
   Plus,
   X,
   Loader2,
-  BadgePercent,
   IndianRupee,
   ShoppingCart,
 } from 'lucide-react'
@@ -248,11 +247,6 @@ export function ProductDetailClient({
               value={formatCurrency(product.price)}
               icon={IndianRupee}
               accent="text-zinc-900"
-            />
-            <StatBlock
-              label="GST Rate"
-              value={`${product.gst_pct}%`}
-              icon={BadgePercent}
             />
             <StatBlock
               label="Current Stock"

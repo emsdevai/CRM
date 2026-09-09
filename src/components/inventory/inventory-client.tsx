@@ -620,9 +620,6 @@ function TableView({
               <th className="px-4 py-3 text-right text-xs font-semibold text-zinc-500 uppercase tracking-wide">
                 Price
               </th>
-              <th className="px-4 py-3 text-center text-xs font-semibold text-zinc-500 uppercase tracking-wide">
-                GST%
-              </th>
               {isAdmin && (
                 <>
                   <th className="px-4 py-3 text-right text-xs font-semibold text-zinc-500 uppercase tracking-wide">
@@ -695,10 +692,6 @@ function TableView({
                   <span className="text-sm font-medium text-zinc-900 tabular-nums">
                     {formatCurrency(product.price)}
                   </span>
-                </td>
-
-                <td className="px-4 py-3 text-center">
-                  <span className="text-sm text-zinc-600">{product.gst_pct}%</span>
                 </td>
 
                 {isAdmin && (
@@ -853,7 +846,6 @@ function GridView({
               <span className="text-sm font-bold text-zinc-900">
                 {formatCurrency(product.price)}
               </span>
-              <span className="text-xs text-zinc-400">+{product.gst_pct}% GST</span>
             </div>
 
             {isAdmin && product.margin_pct != null && (
