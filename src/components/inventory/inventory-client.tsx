@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition, useCallback } from 'react'
+import { useState, useTransition, useCallback, useEffect } from 'react'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import * as Dialog from '@radix-ui/react-dialog'
 import {
@@ -18,7 +18,10 @@ import {
   ChevronDown,
   Loader2,
   IndianRupee,
+  Download,
+  QrCode,
 } from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { cn, formatCurrency } from '@/lib/utils'
@@ -169,6 +172,143 @@ export function InventoryClient({
   const [isPending, startTransition] = useTransition()
   const [formLoading, setFormLoading] = useState(false)
   const [deleteLoading, setDeleteLoading] = useState(false)
+
+  // ── QR batch selection ────────────────────────────────────────────────────
+  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
+  // When non-null, hidden QRCodeSVG elements are rendered; useEffect then builds the print window
+  const [batchQrQueue, setBatchQrQueue] = useState<Product[] | null>(null)
+  const [batchDownloading, setBatchDownloading] = useState(false)
+
+  const toggleOne = useCallback((id: string) => {
+    setSelectedIds(prev => {
+      const next = new Set(prev)
+      next.has(id) ? next.delete(id) : next.add(id)
+      return next
+    })
+  }, [])
+
+  const toggleAll = useCallback(() => {
+    setSelectedIds(prev =>
+      prev.size === products.length
+        ? new Set()
+        : new Set(products.map(p => p.id)),
+    )
+  }, [products])
+
+  const allSelected = selectedIds.size === products.length && products.length > 0
+  const someSelected = selectedIds.size > 0 && selectedIds.size < products.length
+
+  function handleBatchDownload() {
+    const selected = products.filter(p => selectedIds.has(p.id))
+    if (!selected.length) return
+    setBatchDownloading(true)
+    setBatchQrQueue(selected)
+  }
+
+  // After hidden QR SVGs are in the DOM, build the print window
+  useEffect(() => {
+    if (!batchQrQueue || batchQrQueue.length === 0) return
+
+    async function buildAndPrint() {
+      try {
+        const pages = await Promise.all(
+          batchQrQueue!.map(async (product) => {
+            const qrEl = document.getElementById(`qr-batch-${product.sku}`)
+            const qrSvg = qrEl
+              ? `<div style="display:flex;justify-content:center">${qrEl.outerHTML}</div>`
+              : ''
+
+            let imgBlock = ''
+            if (product.image_url) {
+              try {
+                const res = await fetch(product.image_url)
+                if (res.ok) {
+                  const blob = await res.blob()
+                  const dataUri = await new Promise<string>((resolve) => {
+                    const reader = new FileReader()
+                    reader.onloadend = () => resolve(reader.result as string)
+                    reader.readAsDataURL(blob)
+                  })
+                  imgBlock = `<img src="${dataUri}" alt="${product.name}"
+                    style="width:180px;height:180px;object-fit:cover;border-radius:12px;border:1px solid #e4e4e7;margin-bottom:6px" />`
+                }
+              } catch { /* skip image */ }
+            }
+
+            return `
+              <div class="page">
+                ${imgBlock}
+                <p class="product-name">${product.name}</p>
+                ${qrSvg}
+                <p class="sku">SKU: ${product.sku}</p>
+              </div>`
+          }),
+        )
+
+        const printWindow = window.open('', '_blank', 'width=600,height=800')
+        if (!printWindow) { toast.error('Pop-up blocked — please allow pop-ups and try again'); return }
+
+        printWindow.document.write(`
+          <!DOCTYPE html>
+          <html lang="en">
+            <head>
+              <meta charset="UTF-8" />
+              <title>QR Code Sheet (${batchQrQueue!.length} product${batchQrQueue!.length > 1 ? 's' : ''})</title>
+              <style>
+                * { box-sizing: border-box; margin: 0; padding: 0; }
+                body { font-family: ui-sans-serif, system-ui, sans-serif; background: #fff; }
+                .page {
+                  display: flex;
+                  flex-direction: column;
+                  align-items: center;
+                  justify-content: center;
+                  min-height: 100vh;
+                  padding: 32px;
+                  gap: 10px;
+                  page-break-after: always;
+                }
+                .page:last-child { page-break-after: auto; }
+                .product-name {
+                  font-size: 16px;
+                  font-weight: 700;
+                  color: #18181b;
+                  text-align: center;
+                  max-width: 300px;
+                }
+                .sku {
+                  font-size: 13px;
+                  color: #71717a;
+                  font-family: monospace;
+                  letter-spacing: 0.05em;
+                }
+                svg { display: block; max-width: 100%; }
+                * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+                @media print {
+                  @page { margin: 0.5cm; size: A4 portrait; }
+                  .page { min-height: 100vh; }
+                }
+              </style>
+            </head>
+            <body>
+              ${pages.join('')}
+            </body>
+          </html>
+        `)
+        printWindow.document.close()
+        printWindow.focus()
+        setTimeout(() => {
+          printWindow.print()
+          printWindow.close()
+        }, 600)
+      } finally {
+        setBatchQrQueue(null)
+        setBatchDownloading(false)
+      }
+    }
+
+    buildAndPrint()
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [batchQrQueue])
 
   // ── URL filter helpers ────────────────────────────────────────────────────
   function updateFilter(key: string, value: string) {
@@ -485,6 +625,11 @@ export function InventoryClient({
           isAdminOrManager={isAdminOrManager}
           onEdit={setEditProduct}
           onDelete={setDeleteId}
+          selectedIds={selectedIds}
+          onToggleOne={toggleOne}
+          onToggleAll={toggleAll}
+          allSelected={allSelected}
+          someSelected={someSelected}
         />
       ) : (
         <GridView
@@ -493,7 +638,57 @@ export function InventoryClient({
           isAdminOrManager={isAdminOrManager}
           onEdit={setEditProduct}
           onDelete={setDeleteId}
+          selectedIds={selectedIds}
+          onToggleOne={toggleOne}
         />
+      )}
+
+      {/* ── Floating QR batch action bar ─────────────────────────────────── */}
+      {selectedIds.size > 0 && (
+        <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 bg-zinc-900 text-white rounded-2xl px-4 py-3 shadow-2xl border border-zinc-700 animate-in slide-in-from-bottom-2 duration-200">
+          <QrCode className="w-4 h-4 text-zinc-400 flex-shrink-0" />
+          <span className="text-sm font-medium pr-1">
+            {selectedIds.size} product{selectedIds.size > 1 ? 's' : ''} selected
+          </span>
+          <div className="w-px h-5 bg-zinc-700 mx-1" />
+          <button
+            type="button"
+            onClick={handleBatchDownload}
+            disabled={batchDownloading}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 hover:bg-blue-500 transition-colors disabled:opacity-60"
+          >
+            {batchDownloading
+              ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              : <Download className="w-3.5 h-3.5" />}
+            {batchDownloading ? 'Preparing…' : 'Download QR Sheet'}
+          </button>
+          <button
+            type="button"
+            onClick={() => setSelectedIds(new Set())}
+            className="p-1.5 rounded-lg text-zinc-400 hover:text-white hover:bg-zinc-800 transition-colors"
+            title="Clear selection"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
+
+      {/* ── Hidden QR SVGs for batch print (rendered just before useEffect fires) */}
+      {batchQrQueue && (
+        <div className="sr-only" aria-hidden="true">
+          {batchQrQueue.map((p) => (
+            <QRCodeSVG
+              key={p.id}
+              id={`qr-batch-${p.sku}`}
+              value={(p as any).barcode || p.sku}
+              size={200}
+              level="M"
+              includeMargin={false}
+              bgColor="#ffffff"
+              fgColor="#18181b"
+            />
+          ))}
+        </div>
       )}
 
       {/* ── Add Product Dialog ────────────────────────────────────────────── */}
@@ -592,12 +787,22 @@ function TableView({
   isAdminOrManager,
   onEdit,
   onDelete,
+  selectedIds,
+  onToggleOne,
+  onToggleAll,
+  allSelected,
+  someSelected,
 }: {
   products: Product[]
   isAdmin: boolean
   isAdminOrManager: boolean
   onEdit: (p: Product) => void
   onDelete: (id: string) => void
+  selectedIds: Set<string>
+  onToggleOne: (id: string) => void
+  onToggleAll: () => void
+  allSelected: boolean
+  someSelected: boolean
 }) {
   return (
     <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
@@ -605,6 +810,17 @@ function TableView({
         <table className="w-full text-sm">
           <thead className="border-b border-zinc-100 bg-zinc-50/80">
             <tr>
+              {/* Select-all checkbox */}
+              <th className="pl-4 pr-2 py-3 w-8">
+                <input
+                  type="checkbox"
+                  checked={allSelected}
+                  ref={(el) => { if (el) el.indeterminate = someSelected }}
+                  onChange={onToggleAll}
+                  className="w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                  title="Select all"
+                />
+              </th>
               <th className="px-4 py-3 text-left text-xs font-semibold text-zinc-500 uppercase tracking-wide">
                 Product
               </th>
@@ -644,8 +860,20 @@ function TableView({
             {products.map((product) => (
               <tr
                 key={product.id}
-                className="hover:bg-zinc-50/60 transition-colors"
+                className={cn(
+                  'hover:bg-zinc-50/60 transition-colors',
+                  selectedIds.has(product.id) && 'bg-blue-50/40',
+                )}
               >
+                {/* Row checkbox */}
+                <td className="pl-4 pr-2 py-3 w-8">
+                  <input
+                    type="checkbox"
+                    checked={selectedIds.has(product.id)}
+                    onChange={() => onToggleOne(product.id)}
+                    className="w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                  />
+                </td>
                 {/* Image + Name */}
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-3">
@@ -768,19 +996,28 @@ function GridView({
   isAdminOrManager,
   onEdit,
   onDelete,
+  selectedIds,
+  onToggleOne,
 }: {
   products: Product[]
   isAdmin: boolean
   isAdminOrManager: boolean
   onEdit: (p: Product) => void
   onDelete: (id: string) => void
+  selectedIds: Set<string>
+  onToggleOne: (id: string) => void
 }) {
   return (
     <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
       {products.map((product) => (
         <div
           key={product.id}
-          className="bg-white rounded-xl border border-zinc-200 overflow-hidden hover:shadow-sm transition-shadow group"
+          className={cn(
+            'bg-white rounded-xl border overflow-hidden hover:shadow-sm transition-shadow group',
+            selectedIds.has(product.id)
+              ? 'border-blue-400 ring-2 ring-blue-200'
+              : 'border-zinc-200',
+          )}
         >
           {/* Image */}
           <div className="aspect-square bg-zinc-100 relative overflow-hidden">
@@ -796,6 +1033,17 @@ function GridView({
                 <ImageIcon className="w-12 h-12 text-zinc-300" />
               </div>
             )}
+
+            {/* Select checkbox — top-left */}
+            <div className="absolute top-2 left-2">
+              <input
+                type="checkbox"
+                checked={selectedIds.has(product.id)}
+                onChange={() => onToggleOne(product.id)}
+                className="w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer shadow-sm bg-white/90"
+                onClick={(e) => e.stopPropagation()}
+              />
+            </div>
 
             {/* Overlay actions */}
             {isAdminOrManager && (
