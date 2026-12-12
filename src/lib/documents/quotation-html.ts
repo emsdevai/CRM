@@ -82,6 +82,18 @@ export interface QuotationDocInput {
   autoPrint?: boolean
   /** Content-Security-Policy nonce for the page's one inline script. */
   nonce?: string
+  /**
+   * Set when the page is the customer's own view (opened from a shared link):
+   * the toolbar offers only "Download PDF" and "Print", and the page describes
+   * itself so that WhatsApp shows a preview card for the link.
+   */
+  customerView?: {
+    /** Page that hands over the PDF file. */
+    pdfHref: string
+    /** Full address of this page, and of the picture for the preview card. */
+    pageUrl: string
+    imageUrl: string
+  }
 }
 
 export const DEFAULT_QUOTATION_COMPANY: QuotationDocCompany = {
@@ -308,7 +320,18 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="robots" content="noindex" />
-  <title>${escapeHtml(title)}</title>
+  <title>${escapeHtml(title)}</title>${
+    input.customerView
+      ? `
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="${escapeHtml(company.name)}" />
+  <meta property="og:title" content="${escapeHtml(`Quotation ${input.quoteNo} | ${company.name}`)}" />
+  <meta property="og:description" content="Click here to view or download your quotation." />
+  <meta property="og:url" content="${escapeHtml(input.customerView.pageUrl)}" />
+  <meta property="og:image" content="${escapeHtml(input.customerView.imageUrl)}" />
+  <meta name="twitter:card" content="summary" />`
+      : ''
+  }
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
@@ -434,25 +457,32 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
     @media print {
       body { background: #fff; }
       .toolbar { display: none !important; }
-      .sheet { margin: 0; box-shadow: none; width: 210mm; padding-top: 2mm; min-height: calc(290mm - 1px); }
+      .sheet { margin: 0; box-shadow: none; width: 210mm; padding-top: 2mm; min-height: calc(290mm - 1px); zoom: 1 !important; }
       .sheet::before { top: 0; }
       .tab { top: 7mm; }
     }
     @media screen and (max-width: 820px) {
-      /* keep the true A4 layout on phones; let the page scroll sideways rather than reflow */
+      /* keep the true A4 layout on phones: the page's script shrinks the whole sheet to the screen */
       body { overflow-x: auto; }
       .sheet { margin: 8px; }
     }
   </style>
 </head>
 <body>
-  <div class="toolbar">
+  ${
+    input.customerView
+      ? `<div class="toolbar">
+    <a class="primary" href="${escapeHtml(input.customerView.pdfHref)}">Download PDF</a>
+    <button type="button" id="print-button">Print</button>
+  </div>`
+      : `<div class="toolbar">
     <button type="button" class="primary" id="print-button">Print / Save as PDF</button>
     <a href="${link(extra ? 'included' : 'extra', currentTax)}">${extra ? 'Show GST amounts' : 'Show GST as EXTRA'}</a>
     <a href="${link(input.gstMode, interState ? 'intra' : 'inter')}">${interState ? 'Switch to CGST + SGST' : 'Switch to IGST'}</a>
     ${input.taxTypeAssumed ? '<span class="hint">Customer state not on record — assumed same state.</span>' : ''}
     <span class="hint">In the print dialog choose A4 and turn on “Background graphics”.</span>
-  </div>
+  </div>`
+  }
 
   <div class="sheet">
     <div class="tab"></div>
@@ -538,6 +568,18 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
   </div>
   <script${input.nonce ? ` nonce="${escapeHtml(input.nonce)}"` : ''}>
     document.getElementById('print-button').addEventListener('click', function () { window.print() })
+    // On a phone the A4 sheet is wider than the screen: shrink it to fit, like a PDF
+    // viewer does (pinch to zoom in). Printing and the saved PDF are not affected.
+    function fitSheet() {
+      var sheet = document.querySelector('.sheet')
+      if (!sheet) return
+      sheet.style.zoom = ''
+      var room = document.documentElement.clientWidth - 16
+      var width = sheet.offsetWidth
+      if (room > 0 && width > room) sheet.style.zoom = String(room / width)
+    }
+    fitSheet()
+    window.addEventListener('resize', fitSheet)
     // If the small copy of a product photo fails, load the original once.
     Array.prototype.forEach.call(document.querySelectorAll('img[data-fallback]'), function (img) {
       function useOriginal() {

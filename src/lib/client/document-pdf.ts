@@ -47,14 +47,18 @@ function loadFrame(url: string): Promise<HTMLIFrameElement> {
 
 /**
  * `documentUrl` must be a page of this app that contains a `.sheet` element
- * (see lib/documents/quotation-html). Rejects with a readable message.
+ * (see lib/documents/quotation-html). `fileName` may be worked out from the
+ * document's own title. Rejects with a readable message.
  */
-export async function buildDocumentPdf(documentUrl: string, fileName: string): Promise<File> {
+export async function buildDocumentPdf(
+  documentUrl: string,
+  fileName: string | ((documentTitle: string) => string),
+): Promise<File> {
   const frame = await loadFrame(documentUrl)
   try {
     const doc = frame.contentDocument
     const sheet = doc?.querySelector<HTMLElement>('.sheet')
-    if (!doc || !sheet) throw new Error('The document could not be opened. Please sign in again and retry.')
+    if (!doc || !sheet) throw new Error('The document could not be opened. Please reload the page and try again.')
 
     // Fonts and photos must be in before the picture is taken.
     await waitFor(doc.fonts.ready, 8000)
@@ -141,7 +145,8 @@ export async function buildDocumentPdf(documentUrl: string, fileName: string): P
       })
     }
 
-    return new File([pdf.output('blob')], fileName, { type: 'application/pdf' })
+    const name = typeof fileName === 'function' ? fileName(doc.title) : fileName
+    return new File([pdf.output('blob')], name, { type: 'application/pdf' })
   } finally {
     frame.remove()
   }

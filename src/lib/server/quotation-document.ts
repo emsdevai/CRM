@@ -34,11 +34,13 @@ export interface QuotationDocument {
 /**
  * Null when the quotation does not exist or `supabase` may not read it.
  * `searchParams` carries the view options (?gst=, ?tax=, ?print=1).
+ * `customerView` is given by the customer's share link only (see quotation-html).
  */
 export async function renderQuotationDocument(
   supabase: SupabaseClient<any, any, any>,
   id: string,
   searchParams: URLSearchParams,
+  customerView?: { pdfHref: string; pageUrl: string; imageUrl: string },
 ): Promise<QuotationDocument | null> {
   // Row Level Security decides whether this user may see the quotation.
   const [{ data: quotation, error }, { data: settingsRow }] = await Promise.all(
@@ -174,6 +176,7 @@ export async function renderQuotationDocument(
       taxParam !== "cgst-sgst",
     autoPrint: url.searchParams.get("print") === "1",
     nonce,
+    customerView,
   });
 
   return { html, nonce };

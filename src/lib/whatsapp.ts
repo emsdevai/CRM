@@ -1,0 +1,72 @@
+// =============================================================================
+// WhatsApp "click to chat": opening a customer's chat with the message already
+// typed. No imports, so it can be used in the browser and on the server.
+//
+// What WhatsApp allows from a web page: choosing the number and the text.
+// What it does not allow: attaching a file, or hiding a link behind words
+// ("click here") — a link in a chat is always shown as its address, with a
+// preview card above it when the page describes itself (see quotation-html).
+// =============================================================================
+
+/**
+ * A phone number as WhatsApp wants it: digits only, with the country code.
+ * Ten-digit numbers are taken to be Indian. Null when the number cannot be a
+ * mobile number, in which case the user picks the chat themselves.
+ */
+export function whatsappNumber(phone: string | null | undefined): string | null {
+  let digits = (phone ?? '').replace(/\D/g, '')
+  if (digits.startsWith('00')) digits = digits.slice(2)
+  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1)
+  if (digits.length === 10) return `91${digits}`
+  if (digits.length >= 11 && digits.length <= 15) return digits
+  return null
+}
+
+/** "919410011223" → "+91 94100 11223"; other countries → "+<digits>". */
+export function displayWhatsappNumber(number: string | null | undefined): string {
+  const digits = (number ?? '').replace(/\D/g, '')
+  if (!digits) return ''
+  if (digits.length === 12 && digits.startsWith('91')) {
+    return `+91 ${digits.slice(2, 7)} ${digits.slice(7)}`
+  }
+  return `+${digits}`
+}
+
+/** Opens the chat with `number` (or WhatsApp's own chat picker when null) with `text` typed in. */
+export function whatsappChatUrl(number: string | null | undefined, text: string): string {
+  const to = (number ?? '').replace(/\D/g, '')
+  return `https://wa.me/${to}?text=${encodeURIComponent(text)}`
+}
+
+export interface QuotationMessage {
+  customerName?: string | null
+  quoteNo: string
+  companyName: string
+}
+
+const greeting = (name?: string | null) => (name?.trim() ? `Dear ${name.trim()},` : 'Hello,')
+
+/** The message that carries the customer's link. *…* is bold in WhatsApp. */
+export function quotationLinkMessage(message: QuotationMessage & { link: string }): string {
+  return [
+    greeting(message.customerName),
+    '',
+    `Your quotation *${message.quoteNo}* from *${message.companyName}* is ready.`,
+    '',
+    '*Click here to view your quotation:*',
+    message.link,
+    '',
+    'Thank you.',
+  ].join('\n')
+}
+
+/** The message that goes with the PDF file. */
+export function quotationFileMessage(message: QuotationMessage): string {
+  return [
+    greeting(message.customerName),
+    '',
+    `Your quotation *${message.quoteNo}* from *${message.companyName}* is attached.`,
+    '',
+    'Thank you.',
+  ].join('\n')
+}

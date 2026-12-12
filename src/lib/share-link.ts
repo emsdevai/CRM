@@ -2,13 +2,17 @@
 // Share links for customers.
 //
 // A quotation is only visible to signed-in staff. To send one to a customer
-// (WhatsApp, e-mail) the app makes a link that carries a signature:
+// (WhatsApp, e-mail) the app makes a short link that carries a signature:
 //
-//     /q/<quotation id>?t=<signature>
+//     /q/<34 characters>
 //
-// The signature is an HMAC of the id made with a secret only the server knows,
-// so a link cannot be guessed or altered to open another customer's quotation.
-// Nothing is stored; rotating the secret cancels every link at once.
+// The first 22 characters are the quotation's id, the last 12 are an HMAC of it
+// made with a secret only the server knows, so a link cannot be guessed or
+// altered to open another customer's quotation. Nothing is stored; rotating the
+// secret cancels every link at once.
+//
+// Links sent before the short form existed look like /q/<id>?t=<signature>
+// and keep working.
 // =============================================================================
 
 import { createHmac, timingSafeEqual } from 'node:crypto'
@@ -26,21 +30,52 @@ export function verifyShare(kind: ShareKind, id: string, token: unknown, secret:
   return given.length === expected.length && timingSafeEqual(given, expected)
 }
 
-/** Path of the customer's view of a quotation. */
-export function quotationSharePath(id: string, secret: string): string {
-  return `/q/${id}?t=${signShare('quotation', id, secret)}`
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+const CODE = /^[A-Za-z0-9_-]{34}$/
+const SIGNATURE_BYTES = 9 // 72 bits, 12 characters
+
+/** The short form: id and signature in one URL-safe word. Empty when `id` is not a UUID. */
+export function shareCode(kind: ShareKind, id: string, secret: string): string {
+  if (!UUID.test(id) || !secret) return ''
+  const canonical = id.toLowerCase()
+  const signature = createHmac('sha256', secret)
+    .update(`share:v2:${kind}:${canonical}`)
+    .digest()
+    .subarray(0, SIGNATURE_BYTES)
+  return Buffer.from(canonical.replace(/-/g, ''), 'hex').toString('base64url') + signature.toString('base64url')
+}
+
+/** The id a short code was made for, or null when the code is not genuine. */
+export function readShareCode(kind: ShareKind, code: unknown, secret: string): string | null {
+  if (typeof code !== 'string' || !CODE.test(code) || !secret) return null
+  const hex = Buffer.from(code.slice(0, 22), 'base64url').toString('hex')
+  if (hex.length !== 32) return null
+  const id = `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`
+  const expected = Buffer.from(shareCode(kind, id, secret))
+  const given = Buffer.from(code)
+  return given.length === expected.length && timingSafeEqual(given, expected) ? id : null
 }
 
 /**
- * A phone number as WhatsApp's "click to chat" wants it: digits only, with the
- * country code. Ten-digit numbers are taken to be Indian. Null when the number
- * cannot be a mobile number, in which case the user picks the chat themselves.
+ * The id a customer link points at, whichever form the link has: the short
+ * code, or the older id with its "?t=" signature. Null when it is not genuine.
  */
-export function whatsappNumber(phone: string | null | undefined): string | null {
-  let digits = (phone ?? '').replace(/\D/g, '')
-  if (digits.startsWith('00')) digits = digits.slice(2)
-  if (digits.length === 11 && digits.startsWith('0')) digits = digits.slice(1)
-  if (digits.length === 10) return `91${digits}`
-  if (digits.length >= 11 && digits.length <= 15) return digits
-  return null
+export function readQuotationShare(segment: string, token: unknown, secret: string): string | null {
+  if (!secret) return null
+  if (UUID.test(segment)) return verifyShare('quotation', segment, token, secret) ? segment : null
+  return readShareCode('quotation', segment, secret)
 }
+
+/** Path of the customer's view of a quotation. */
+export function quotationSharePath(id: string, secret: string): string {
+  return `/q/${shareCode('quotation', id, secret)}`
+}
+
+/** Path of the page that hands the customer the quotation as a PDF file. */
+export function quotationSharePdfPath(id: string, secret: string): string {
+  return `${quotationSharePath(id, secret)}/pdf`
+}
+
+// Kept here for existing imports; the WhatsApp helpers live in lib/whatsapp.
+export { whatsappNumber } from './whatsapp'
+
