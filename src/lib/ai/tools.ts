@@ -8,6 +8,7 @@ import { cleanLeadDraft } from '@/lib/ai/lead-draft'
 import { canEditLead, LEAD_VIEW_ONLY_MESSAGE } from '@/lib/lead-access'
 import { getStaffDirectory } from '@/lib/server/staff-directory'
 import { WRITE_TOOLS } from '@/lib/ai/write-tools'
+import { HR_TOOLS } from '@/lib/ai/hr-tools'
 import { DELIVERY_STATUSES, daysUntilDue, getDeliveryBucket } from '@/lib/delivery'
 import { quotationLabel } from '@/lib/quotation'
 import type { SessionContext } from '@/lib/server/context'
@@ -28,7 +29,8 @@ import {
 // Rules every tool follows:
 //   • The lookup tools in this file are read-only. What the assistant can
 //     change: leads (create_lead, update_lead, here) and customers, quotations,
-//     invoices and products (lib/ai/write-tools.ts). Those go through the same
+//     invoices and products (lib/ai/write-tools.ts), leave and attendance
+//     (lib/ai/hr-tools.ts). Those go through the same
 //     rules as the screens, and the assistant can never delete anything.
 //   • Runs on the caller's own Supabase session, so Row Level Security applies,
 //     and additionally filters by `ctx.scopeIds` (own / team / everything).
@@ -1027,6 +1029,7 @@ const TOOLS = [
   createLead,
   updateLead,
   ...WRITE_TOOLS,
+  ...HR_TOOLS,
   getBusinessOverview,
   getDeliveries,
   getSalesSummary,
