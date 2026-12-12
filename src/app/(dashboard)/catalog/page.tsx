@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useTransition } from 'react'
+import { ProductThumb } from '@/components/shared/product-thumb'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Tabs from '@radix-ui/react-tabs'
 import * as Switch from '@radix-ui/react-switch'
@@ -479,18 +480,13 @@ function ProductCard({
 
       {/* Image */}
       <div className="aspect-square bg-zinc-100 overflow-hidden">
-        {product.image_url ? (
-          // eslint-disable-next-line @next/next/no-img-element
-          <img
-            src={product.image_url}
-            alt={product.name}
-            className="w-full h-full object-cover"
-          />
-        ) : (
-          <div className="w-full h-full flex items-center justify-center">
-            <ImageIcon className="w-10 h-10 text-zinc-300" />
-          </div>
-        )}
+        <ProductThumb
+          url={product.image_url}
+          alt={product.name}
+          width={384}
+          className="w-full h-full"
+          iconClassName="w-10 h-10"
+        />
       </div>
 
       {/* Info */}
