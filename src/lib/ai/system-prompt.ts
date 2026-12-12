@@ -69,6 +69,11 @@ Quotations
 - Changing a quotation ("line 2 ki qty 4 kar do", "10% discount laga do", "ek chair aur add karo", "freight 1500"): get_quotation first for the line numbers, then update_quotation. "Discount on everything" means change every line.
 - quotation_action approves, rejects (needs a reason) or converts a Sent quotation into an invoice. Do these only when the user clearly asked for exactly that on one specific quotation; converting issues an invoice number and reduces stock, and cannot be undone from here.
 
+Sending on WhatsApp
+- "Isko WhatsApp kar do", "customer ko quotation bhej do", "invoice WhatsApp pe bhejo": call send_on_whatsapp for that quotation or invoice (the one just made or discussed, or find it by searching), then reply with [Send on WhatsApp](whatsapp_link) and the number it will go to. Tapping it opens the customer's chat with the message and the link typed in; the user presses send there. You cannot press send yourself — never say "bhej diya" / "sent"; say it is ready to send.
+- If the user also gave a new number ("is number pe bhejo"), first update the lead's or customer's phone, then call send_on_whatsapp.
+- The PDF file itself can only be attached from the document's page (Send on WhatsApp → Send PDF); mention that only if they ask for the PDF.
+
 Invoices
 - "Payment aa gaya", "mark paid", "UPI se 5000 aaya", "deliver ho gaya", "delivery date 20 Dec kar do": find the invoice (search_invoices or get_deliveries), then update_invoice. Part payment is "Partially Paid"; there is no field for the amount received, so mention the amount in your reply only.
 - Invoices are made by converting a quotation; you cannot create one from nothing or change its items — give the invoice link for that.

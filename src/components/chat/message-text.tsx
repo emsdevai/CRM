@@ -1,5 +1,6 @@
 import { Fragment, type ReactNode } from 'react'
 import Link from 'next/link'
+import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 
 // -----------------------------------------------------------------------------
 // Renders the assistant's lightweight formatting — paragraphs, "- " lists,
@@ -7,6 +8,9 @@ import Link from 'next/link'
 //
 // Nothing is injected as HTML, and only links to pages inside this app are made
 // clickable, so model output can never run script or send staff to another site.
+//
+// A link to /send/quotation/<id> or /send/invoice/<id> is shown as a WhatsApp
+// button: that page opens the customer's chat with the message typed in.
 // -----------------------------------------------------------------------------
 
 const INLINE = /(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(\s*[^)\s]+\s*\))/g
@@ -14,6 +18,8 @@ const INLINE = /(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(\s*[^)\s]+\s*\))/g
 function isInternalPath(href: string): boolean {
   return /^\/(?!\/)[A-Za-z0-9\-._~/?#=&%]*$/.test(href)
 }
+
+const WHATSAPP_SEND_PATH = /^\/send\/(quotation|invoice)\/[0-9a-f-]{36}$/i
 
 function renderInline(text: string, onNavigate?: () => void): ReactNode[] {
   return text.split(INLINE).map((part, index) => {
@@ -26,6 +32,22 @@ function renderInline(text: string, onNavigate?: () => void): ReactNode[] {
       // The model now and then writes "( /path)" or "\/path": still the same link.
       const label = link[1]
       const href = link[2].replace(/\\/g, '')
+      if (WHATSAPP_SEND_PATH.test(href)) {
+        // A plain link in a new tab: the page answers with a redirect to WhatsApp,
+        // so it must not be prefetched or opened inside the app.
+        return (
+          <a
+            key={index}
+            href={href}
+            target="_blank"
+            rel="noopener"
+            className="my-1 inline-flex items-center gap-2 rounded-lg bg-emerald-600 px-3.5 py-2 text-sm font-semibold text-white no-underline transition-colors hover:bg-emerald-700"
+          >
+            <WhatsAppIcon className="h-4 w-4" />
+            {label}
+          </a>
+        )
+      }
       if (isInternalPath(href)) {
         return (
           <Link

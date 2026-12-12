@@ -2,6 +2,8 @@ import 'server-only'
 
 import { revalidatePath } from 'next/cache'
 import { z } from 'zod'
+import { readSendTarget, sendPath } from '@/lib/server/document-send'
+import { displayWhatsappNumber } from '@/lib/whatsapp'
 import { cleanLeadDraft } from '@/lib/ai/lead-draft'
 import { FURNITURE_CATEGORIES, PAYMENT_STATUSES } from '@/lib/constants'
 import { DELIVERY_STATUSES } from '@/lib/delivery'
@@ -744,6 +746,47 @@ const updateProductTool = defineTool({
   },
 })
 
+// -----------------------------------------------------------------------------
+// WhatsApp
+// -----------------------------------------------------------------------------
+
+const sendOnWhatsapp = defineTool({
+  name: 'send_on_whatsapp',
+  label: 'Preparing the WhatsApp message',
+  description:
+    'Prepares a quotation or an invoice to be sent to the customer on WhatsApp. Returns a link for the user to tap: it opens the customer\'s WhatsApp chat with the message and the customer\'s link to the document already typed, and the user presses send. You cannot send the message yourself. The number is the one on record; to send to another number, change the lead\'s or customer\'s phone first.',
+  schema: z
+    .object({
+      kind: z.enum(['quotation', 'invoice']),
+      document: numberOrIdField('quotation_id / invoice_id', '3/26-27'),
+    })
+    .strict(),
+  async run(ctx, input) {
+    const found = input.kind === 'quotation' ? await resolveQuotation(ctx, input.document) : await resolveInvoice(ctx, input.document)
+    if (found.error !== undefined) return { error: found.error }
+    const target = await readSendTarget(ctx.supabase, input.kind, found.id)
+    if (!target) return { error: `That ${input.kind} was not found (or it is not one you can see).` }
+    if (!target.sharePath) return { error: 'Customer links are switched off on this server, so it cannot be sent on WhatsApp from here.' }
+
+    return {
+      ready: true,
+      whatsapp_link: sendPath(input.kind, found.id),
+      [input.kind]: target.number,
+      customer: target.customerName,
+      to: target.whatsappTo
+        ? `${displayWhatsappNumber(target.whatsappTo)} (from the ${target.phoneFrom})`
+        : 'No usable mobile number is on record: WhatsApp will ask which chat to send it to.',
+      status: target.status,
+      note:
+        target.status === 'Draft' || target.status === 'Pending Approval'
+          ? `This quotation is still "${target.status}" in the CRM; the customer will see it as it is now.`
+          : undefined,
+      how_to_reply:
+        'Reply in the user\'s language. Put the link on a line of its own, written as [Send on WhatsApp](<whatsapp_link>), and on the next line who and which number it goes to. Say that tapping it opens the chat with the message typed and they only press send. Never say it has been sent.',
+    }
+  },
+})
+
 export const WRITE_TOOLS = [
   createCustomer,
   updateCustomerTool,
@@ -754,4 +797,5 @@ export const WRITE_TOOLS = [
   updateInvoice,
   createProductTool,
   updateProductTool,
+  sendOnWhatsapp,
 ] as const
