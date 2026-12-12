@@ -1,7 +1,8 @@
-import Anthropic from '@anthropic-ai/sdk'
+import OpenAI from 'openai'
 import { z } from 'zod'
 import { ASSISTANT_INSTRUCTIONS, buildSessionContext } from '@/lib/ai/system-prompt'
-import { ASSISTANT_TOOL_DEFINITIONS, runAssistantTool, toolLabel } from '@/lib/ai/tools'
+import { runAssistantTurn, type AssistantTurnUsage } from '@/lib/ai/openai-chat'
+import { ASSISTANT_TOOLS, runAssistantTool, toolLabel } from '@/lib/ai/tools'
 import { getSessionContext, isMissingRelationError } from '@/lib/server/context'
 import { todayIST } from '@/lib/utils/dates'
 
@@ -9,8 +10,15 @@ import { todayIST } from '@/lib/utils/dates'
 export const maxDuration = 60
 export const dynamic = 'force-dynamic'
 
-const MODEL = process.env.ANTHROPIC_MODEL?.trim() || 'claude-opus-5-5'
-const MAX_OUTPUT_TOKENS = 16_000
+// A small, fast model: the questions are lookups, and staff are waiting on a phone.
+// OPENAI_MODEL / OPENAI_REASONING_EFFORT override these without a code change.
+// Reasoning stays off by default: the Chat Completions API only accepts function
+// tools with reasoning_effort "none" on current models (checked against the API).
+const MODEL = process.env.OPENAI_MODEL?.trim() || 'gpt-5.4-mini'
+const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const
+const REASONING_EFFORT =
+  EFFORTS.find((effort) => effort === process.env.OPENAI_REASONING_EFFORT?.trim().toLowerCase()) ?? 'none'
+const MAX_OUTPUT_TOKENS = 4000
 const MAX_TOOL_ROUNDS = 8
 const MAX_HISTORY_MESSAGES = 16
 const DAILY_MESSAGE_LIMIT = Number(process.env.AI_CHAT_DAILY_LIMIT) > 0 ? Number(process.env.AI_CHAT_DAILY_LIMIT) : 200
@@ -39,16 +47,17 @@ function json(body: unknown, status: number) {
 }
 
 function describeError(error: unknown): string {
-  if (error instanceof Anthropic.AuthenticationError || error instanceof Anthropic.PermissionDeniedError) {
+  if (error instanceof OpenAI.AuthenticationError || error instanceof OpenAI.PermissionDeniedError) {
     return 'The assistant is not connected correctly (API key problem). Please tell your admin.'
   }
-  if (error instanceof Anthropic.RateLimitError) {
-    return 'The assistant is busy right now. Please try again in a minute.'
+  if (error instanceof OpenAI.RateLimitError) {
+    // Covers both "too many requests" and "the account is out of credit".
+    return 'The assistant is busy or out of credit right now. Please try again in a minute, or tell your admin.'
   }
-  if (error instanceof Anthropic.APIConnectionError) {
+  if (error instanceof OpenAI.APIConnectionError) {
     return 'Could not reach the assistant. Check the internet connection and try again.'
   }
-  if (error instanceof Anthropic.APIError && typeof error.status === 'number' && error.status >= 500) {
+  if (error instanceof OpenAI.APIError && typeof error.status === 'number' && error.status >= 500) {
     return 'The assistant is temporarily unavailable. Please try again shortly.'
   }
   return 'Something went wrong while answering. Please try again.'
@@ -59,9 +68,9 @@ export async function POST(request: Request) {
   const ctx = await getSessionContext()
   if (!ctx) return json({ error: 'Please sign in again.' }, 401)
 
-  if (!process.env.ANTHROPIC_API_KEY?.trim()) {
+  if (!process.env.OPENAI_API_KEY?.trim()) {
     return json(
-      { error: 'The AI assistant is not switched on yet. An admin needs to add ANTHROPIC_API_KEY to the server settings.' },
+      { error: 'The AI assistant is not switched on yet. An admin needs to add OPENAI_API_KEY to the server settings.' },
       503,
     )
   }
@@ -99,15 +108,8 @@ export async function POST(request: Request) {
   }
 
   // ── Stream the answer ──────────────────────────────────────────────────────
-  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY.trim() })
-  const system: Anthropic.TextBlockParam[] = [
-    { type: 'text', text: ASSISTANT_INSTRUCTIONS },
-    { type: 'text', text: buildSessionContext(ctx.profile, todayIST()) },
-  ]
-  const messages: Anthropic.MessageParam[] = history.map((message) => ({
-    role: message.role,
-    content: message.content,
-  }))
+  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY.trim(), maxRetries: 1 })
+  const system = `${ASSISTANT_INSTRUCTIONS}\n\n${buildSessionContext(ctx.profile, todayIST())}`
 
   const encoder = new TextEncoder()
   const abort = new AbortController()
@@ -125,110 +127,36 @@ export async function POST(request: Request) {
         }
       }
 
-      const usage = { input: 0, output: 0, cacheRead: 0, rounds: 0, tools: [] as string[] }
-      let wroteText = false
+      let usage: AssistantTurnUsage | null = null
 
       try {
-        let unparseableRetries = 0
-
-        for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
-          let roundText = false
-          const stream = client.messages.stream(
-            {
-              model: MODEL,
-              max_tokens: MAX_OUTPUT_TOKENS,
-              // Thinking is always on for this model; effort trades depth for speed.
-              // Lookups are simple, and staff are waiting on a phone — keep it quick.
-              output_config: { effort: 'low' },
-              // Cache the growing prefix so each tool round re-reads it cheaply.
-              cache_control: { type: 'ephemeral' },
-              system,
-              tools: ASSISTANT_TOOL_DEFINITIONS,
-              messages,
-            },
-            { signal: abort.signal },
-          )
-
-          stream.on('text', (delta) => {
-            if (!roundText && wroteText) send({ type: 'text', delta: '\n\n' })
-            roundText = true
-            wroteText = true
-            send({ type: 'text', delta })
-          })
-
-          let message: Anthropic.Message
-          try {
-            message = await stream.finalMessage()
-            unparseableRetries = 0
-          } catch (error) {
-            if (abort.signal.aborted) return
-            // API errors are final. Anything else is a dropped connection or a tool input
-            // that could not be parsed; re-issue the round, but only if nothing was shown yet.
-            if (error instanceof Anthropic.APIError || roundText || unparseableRetries++ >= 2) throw error
-            round -= 1
-            continue
-          }
-
-          usage.rounds += 1
-          usage.input += message.usage.input_tokens
-          usage.output += message.usage.output_tokens
-          usage.cacheRead += message.usage.cache_read_input_tokens ?? 0
-
-          if (message.stop_reason === 'refusal') {
-            if (!roundText) send({ type: 'text', delta: 'Sorry, I cannot help with that request.' })
-            break
-          }
-          if (message.stop_reason === 'max_tokens') {
-            // Never run tools from a truncated turn — their input may be cut off.
-            send({ type: 'text', delta: '\n\n(The answer was cut short. Ask me to continue, or ask a narrower question.)' })
-            break
-          }
-          if (message.stop_reason === 'pause_turn') {
-            messages.push({ role: 'assistant', content: message.content })
-            continue
-          }
-
-          const toolUses = message.content.filter(
-            (block): block is Anthropic.ToolUseBlock => block.type === 'tool_use',
-          )
-          if (message.stop_reason !== 'tool_use' || toolUses.length === 0) break
-
-          if (round === MAX_TOOL_ROUNDS) {
-            send({ type: 'text', delta: 'That needed more lookups than I can do in one go. Please ask a narrower question.' })
-            break
-          }
-
-          messages.push({ role: 'assistant', content: message.content })
-
-          send({ type: 'status', label: toolLabel(toolUses[0].name) })
-          const outcomes = await Promise.all(
-            toolUses.map((toolUse) => runAssistantTool(ctx, toolUse.name, toolUse.input)),
-          )
-          usage.tools.push(...toolUses.map((toolUse) => toolUse.name))
-
-          // All results for one assistant turn go back together in a single user message.
-          messages.push({
-            role: 'user',
-            content: toolUses.map(
-              (toolUse, index): Anthropic.ToolResultBlockParam => ({
-                type: 'tool_result',
-                tool_use_id: toolUse.id,
-                content: outcomes[index].content,
-                is_error: outcomes[index].isError || undefined,
-              }),
-            ),
-          })
-        }
-
+        usage = await runAssistantTurn({
+          client,
+          model: MODEL,
+          reasoningEffort: REASONING_EFFORT,
+          system,
+          history,
+          tools: ASSISTANT_TOOLS,
+          // Tools read through the caller's own session, so row-level security applies.
+          runTool: (name, input) => runAssistantTool(ctx, name, input),
+          onText: (delta) => send({ type: 'text', delta }),
+          onToolRound: (name) => send({ type: 'status', label: toolLabel(name) }),
+          signal: abort.signal,
+          maxToolRounds: MAX_TOOL_ROUNDS,
+          maxOutputTokens: MAX_OUTPUT_TOKENS,
+        })
         send({ type: 'done' })
       } catch (error) {
         if (!abort.signal.aborted) {
-          console.error('[assistant] request failed', error instanceof Anthropic.APIError ? `${error.status} ${error.message}` : error)
+          console.error(
+            '[assistant] request failed',
+            error instanceof OpenAI.APIError ? `${error.status} ${error.message}` : error,
+          )
           send({ type: 'error', message: describeError(error) })
         }
       } finally {
         // Token counts and tool names only — never message content.
-        console.info('[assistant] usage', JSON.stringify({ role: ctx.profile.role, model: MODEL, ...usage }))
+        console.info('[assistant] usage', JSON.stringify({ role: ctx.profile.role, model: MODEL, ...(usage ?? {}) }))
         if (!closed) {
           try {
             controller.close()

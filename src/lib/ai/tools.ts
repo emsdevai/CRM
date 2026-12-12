@@ -1,6 +1,6 @@
 import 'server-only'
 
-import type Anthropic from '@anthropic-ai/sdk'
+import type { AssistantTool as AssistantToolDefinition, ToolOutcome } from '@/lib/ai/openai-chat'
 import { z } from 'zod'
 import { LEAD_STAGES, PAYMENT_STATUSES, QUOTATION_STAGES } from '@/lib/constants'
 import { DELIVERY_STATUSES, daysUntilDue, getDeliveryBucket } from '@/lib/delivery'
@@ -813,26 +813,17 @@ const TOOLS_BY_NAME = new Map<string, AssistantTool<z.ZodType>>(
   TOOLS.map((tool) => [tool.name, tool as unknown as AssistantTool<z.ZodType>]),
 )
 
-/** Tool definitions in the shape the Messages API expects. Order is fixed so the prompt prefix stays cacheable. */
-export const ASSISTANT_TOOL_DEFINITIONS: Anthropic.Tool[] = TOOLS.map((tool) => {
+/** Tool definitions (name, description, JSON Schema for the arguments). */
+export const ASSISTANT_TOOLS: AssistantToolDefinition[] = TOOLS.map((tool) => {
   const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.schema, { io: 'input' }) as Record<string, unknown>
-  return {
-    name: tool.name,
-    description: tool.description,
-    input_schema: schema as Anthropic.Tool.InputSchema,
-    // Inputs stream as they are generated; we validate them ourselves below.
-    eager_input_streaming: true,
-  }
+  return { name: tool.name, description: tool.description, parameters: schema }
 })
 
 export function toolLabel(name: string): string {
   return TOOLS_BY_NAME.get(name)?.label ?? 'Checking the CRM'
 }
 
-export interface ToolOutcome {
-  content: string
-  isError: boolean
-}
+export type { ToolOutcome }
 
 /** Validates the model's input, runs the tool, and never throws. */
 export async function runAssistantTool(

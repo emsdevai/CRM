@@ -8,6 +8,8 @@ import {
   type QuotationDocInput,
 } from '../src/lib/documents/quotation-html'
 import { quotationLabel } from '../src/lib/quotation'
+import { resolveGstSupply, stateCodeFromGstin, stateCodeFromName } from '../src/lib/gst'
+import { documentImage } from '../src/lib/utils/document-image'
 
 const base: QuotationDocInput = {
   quoteNo: '57/26-27',
@@ -66,6 +68,74 @@ test('GST-included layout shows amounts and drops the "GST Extra" term', () => {
   assert.match(html, /CGST 9%<\/td><td>1,156\.50/)
   assert.match(html, /Grand Total<\/td><td>15,163/)
   assert.doesNotMatch(html, /GST Extra\. 18%/)
+})
+
+test('every earlier column is on the document', () => {
+  const html = renderQuotationHtml({
+    ...base,
+    gstMode: 'included',
+    items: [{ name: 'Sofa', sku: 'SOF-001', hsn: '9401', qty: 2, unit_price: 10000, discount_pct: 10, gst_pct: 18 }],
+  })
+  for (const heading of ['S NO.', 'PRODUCT', 'HSN', 'QTY', 'RATE', 'DISCOUNT', 'TAXABLE', 'GST %', 'GST AMT', 'TOTAL']) {
+    assert.ok(html.includes(`>${heading}</th>`), `missing column ${heading}`)
+  }
+  assert.match(html, /SOF-001/)
+  assert.match(html, />9401</)
+  assert.match(html, />10,000</) // rate
+  assert.match(html, /2,000<div class="less">\(10%\)/) // discount
+  assert.match(html, />18,000</) // taxable
+  assert.match(html, />18%</)
+  assert.match(html, />3,240</) // GST amount
+  assert.match(html, />21,240</) // line total
+  assert.match(html, /Amount<\/td><td>20,000/)
+  assert.match(html, /Discount<\/td><td>- 2,000/)
+  assert.match(html, /Grand Total<\/td><td>21,240/)
+})
+
+test('a sale to another state shows IGST instead of CGST + SGST', () => {
+  const inter = renderQuotationHtml({ ...base, gstMode: 'included', taxType: 'inter' })
+  assert.match(inter, /IGST 18%<\/td><td>2,313/)
+  assert.doesNotMatch(inter, /<td>CGST/)
+  assert.doesNotMatch(inter, /<td>SGST/)
+  assert.match(inter, /Grand Total<\/td><td>15,163/)
+
+  const interExtra = renderQuotationHtml({ ...base, gstMode: 'extra', taxType: 'inter' })
+  assert.match(interExtra, /IGST 18%<\/td><td>EXTRA/)
+
+  const intra = renderQuotationHtml({ ...base, gstMode: 'included', taxType: 'intra' })
+  assert.match(intra, /<td>CGST 9%/)
+  assert.doesNotMatch(intra, /<td>IGST/)
+})
+
+test('GST supply type follows the buyer state', () => {
+  const seller = '08AAACJ3998B1ZI' // Rajasthan
+  assert.equal(resolveGstSupply({ sellerGstin: seller, buyerState: 'Rajasthan' }).type, 'intra')
+  assert.equal(resolveGstSupply({ sellerGstin: seller, buyerState: ' gujarat ' }).type, 'inter')
+  assert.equal(resolveGstSupply({ sellerGstin: seller, buyerState: 'M.P.' }).type, 'inter')
+  assert.equal(resolveGstSupply({ sellerGstin: seller, buyerState: 'New Delhi' }).buyerStateCode, '07')
+  // a GSTIN beats the address
+  assert.equal(resolveGstSupply({ sellerGstin: seller, buyerGstin: '24ABCDE1234F1Z5', buyerState: 'Rajasthan' }).type, 'inter')
+  assert.equal(resolveGstSupply({ sellerGstin: seller, buyerGstin: '08ABCDE1234F1Z5', buyerState: 'Gujarat' }).type, 'intra')
+  // unknown state: assume the same state and say so
+  const unknown = resolveGstSupply({ sellerGstin: seller, buyerState: '' })
+  assert.equal(unknown.type, 'intra')
+  assert.equal(unknown.known, false)
+  assert.equal(resolveGstSupply({ sellerGstin: seller, buyerGstin: 'not-a-gstin', buyerState: 'Udaipur' }).known, false)
+  assert.equal(stateCodeFromGstin('99ABCDE1234F1Z5'), null)
+  assert.equal(stateCodeFromName('Tamil Nadu'), '33')
+})
+
+test('document photos use a small cached copy with the original as a fallback', () => {
+  const image = documentImage('https://abc.supabase.co/storage/v1/object/public/products/a b.jpg')
+  assert.equal(image?.src, '/_next/image?url=https%3A%2F%2Fabc.supabase.co%2Fstorage%2Fv1%2Fobject%2Fpublic%2Fproducts%2Fa%20b.jpg&w=384&q=75')
+  assert.equal(image?.fallback, 'https://abc.supabase.co/storage/v1/object/public/products/a b.jpg')
+  assert.deepEqual(documentImage('https://example.com/x.png'), { src: 'https://example.com/x.png', fallback: null })
+  assert.equal(documentImage(''), null)
+  const html = renderQuotationHtml({
+    ...base,
+    items: [{ name: 'Chair', qty: 1, unit_price: 10, imageSrc: image?.src, imageFallbackSrc: image?.fallback }],
+  })
+  assert.match(html, /src="\/_next\/image\?url=[^"]+&amp;w=384&amp;q=75" data-fallback="https:\/\/abc\.supabase\.co/)
 })
 
 test('customer-entered text cannot inject markup', () => {

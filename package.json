@@ -10,7 +10,6 @@
     "test": "tsc -p tsconfig.test.json && node --test .test-build/tests/"
   },
   "dependencies": {
-    "@anthropic-ai/sdk": "^1.20.0",
     "@hookform/resolvers": "^5.7.1",
     "@radix-ui/react-alert-dialog": "^1.1.23",
     "@radix-ui/react-avatar": "^1.2.6",
@@ -42,6 +41,7 @@
     "jsbarcode": "^3.12.3",
     "lucide-react": "^1.31.0",
     "next": "16.3.0",
+    "openai": "^7.74.0",
     "papaparse": "^5.5.4",
     "qrcode.react": "^4.2.0",
     "react": "19.2.8",

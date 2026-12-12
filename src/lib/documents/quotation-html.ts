@@ -1,7 +1,9 @@
 // =============================================================================
 // Quotation document — the company's own format (logos either side of the
-// company name, To / Q. No. / Date / Challan, S NO. · PRODUCT · QTY · RATE ·
-// PRICE, GST lines, terms, and the brown address bar at the foot).
+// company name, To / Q. No. / Date / Challan, terms, and the brown address bar
+// at the foot) carrying the full working of every line: S NO. · PRODUCT · HSN ·
+// QTY · RATE · DISCOUNT · TAXABLE · GST % · GST AMT · TOTAL, then CGST + SGST for
+// a sale inside the state or IGST for a sale to another state.
 //
 // Pure function: data in, a complete HTML page out. No imports, so it can be
 // rendered and checked outside the app. Every dynamic value is HTML-escaped.
@@ -10,8 +12,12 @@
 export interface QuotationDocItem {
   name: string | null
   description?: string | null
-  /** Final image source: a data URI or an absolute URL. */
+  sku?: string | null
+  hsn?: string | null
+  /** Final image source: a data URI, a same-site path or an absolute URL. */
   imageSrc?: string | null
+  /** Tried once if `imageSrc` fails to load (the original, un-resized photo). */
+  imageFallbackSrc?: string | null
   qty: number | null
   unit_price: number | null
   discount_pct?: number | null
@@ -52,11 +58,17 @@ export interface QuotationDocInput {
   terms: string[]
   company: QuotationDocCompany
   /**
-   * extra    — GST shown as "EXTRA" and the last line is the pre-GST Sub Total
-   *            (how the company normally quotes).
    * included — GST amounts are worked out and the last line is the Grand Total.
+   * extra    — GST shown as "EXTRA" and the last line is the pre-GST Sub Total.
    */
   gstMode: 'extra' | 'included'
+  /**
+   * intra — buyer in the seller's own state: CGST + SGST, half the rate each.
+   * inter — buyer in another state: IGST at the full rate.
+   */
+  taxType?: 'intra' | 'inter'
+  /** True when the buyer's state was not on record and `taxType` is an assumption. */
+  taxTypeAssumed?: boolean
   /** Open the browser's print dialog as soon as the page has loaded. */
   autoPrint?: boolean
   /** Content-Security-Policy nonce for the page's one inline script. */
@@ -118,7 +130,11 @@ function formatDate(day: string): string {
 }
 
 export interface QuotationTotals {
-  /** Sum of line prices after discount, before GST. */
+  /** Sum of qty × rate, before any discount. */
+  gross: number
+  /** Total discount given across the lines. */
+  discount: number
+  /** Sum of line prices after discount, before GST (the taxable value). */
   total: number
   gst: number
   freight: number
@@ -131,6 +147,7 @@ export interface QuotationTotals {
 }
 
 export function computeQuotationTotals(items: QuotationDocItem[], freight: number): QuotationTotals {
+  let gross = 0
   let total = 0
   let gst = 0
   const rates = new Set<number>()
@@ -138,12 +155,15 @@ export function computeQuotationTotals(items: QuotationDocItem[], freight: numbe
     const base = (item.qty ?? 0) * (item.unit_price ?? 0)
     const taxable = base - base * ((item.discount_pct ?? 0) / 100)
     const rate = item.gst_pct ?? 0
+    gross += base
     total += taxable
     gst += taxable * (rate / 100)
     rates.add(rate)
   }
   const safeFreight = Number.isFinite(freight) && freight > 0 ? freight : 0
   return {
+    gross,
+    discount: gross - total,
     total,
     gst,
     freight: safeFreight,
@@ -157,30 +177,47 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
   const { company, party } = input
   const totals = computeQuotationTotals(input.items, input.freight)
   const extra = input.gstMode === 'extra'
-  const half = totals.uniformGstPct !== null ? ` ${pct(totals.uniformGstPct / 2)}%` : ''
+  const interState = input.taxType === 'inter'
+  const fullRate = totals.uniformGstPct !== null ? ` ${pct(totals.uniformGstPct)}%` : ''
+  const halfRate = totals.uniformGstPct !== null ? ` ${pct(totals.uniformGstPct / 2)}%` : ''
 
   const rows = input.items
     .map((item, index) => {
       const qty = item.qty ?? 0
       const rate = item.unit_price ?? 0
-      const discount = item.discount_pct ?? 0
-      const price = qty * rate * (1 - discount / 100)
+      const discountPct = item.discount_pct ?? 0
+      const gstPct = item.gst_pct ?? 0
+      const base = qty * rate
+      const discount = base * (discountPct / 100)
+      const taxable = base - discount
+      const gstAmount = taxable * (gstPct / 100)
       const image = safeImageSrc(item.imageSrc)
+      const fallback = safeImageSrc(item.imageFallbackSrc)
       return `
         <tr>
           <td class="c-sno">${index + 1}.</td>
           <td class="c-product">
             <div class="product">
+              ${
+                image
+                  ? `<img class="product-img" src="${escapeHtml(image)}"${fallback && fallback !== image ? ` data-fallback="${escapeHtml(fallback)}"` : ''} alt="" />`
+                  : ''
+              }
               <div class="product-text">
                 <div class="product-name">${escapeHtml(item.name ?? '—')}</div>
                 ${item.description ? `<div class="product-desc">${escapeHtml(item.description)}</div>` : ''}
+                ${item.sku ? `<div class="product-sku">${escapeHtml(item.sku)}</div>` : ''}
               </div>
-              ${image ? `<img class="product-img" src="${escapeHtml(image)}" alt="" />` : ''}
             </div>
           </td>
+          <td class="c-hsn">${item.hsn ? escapeHtml(item.hsn) : '—'}</td>
           <td class="c-qty">${escapeHtml(String(qty).padStart(2, '0'))}</td>
-          <td class="c-rate">${money(rate)}${discount > 0 ? `<div class="less">Less ${pct(discount)}%</div>` : ''}</td>
-          <td class="c-price">${money(price)}</td>
+          <td class="c-num">${money(rate)}</td>
+          <td class="c-num">${discount > 0 ? `${money(discount)}<div class="less">(${pct(discountPct)}%)</div>` : '—'}</td>
+          <td class="c-num">${money(taxable)}</td>
+          <td class="c-pct">${pct(gstPct)}%</td>
+          <td class="c-num">${extra ? 'Extra' : money(gstAmount)}</td>
+          <td class="c-num c-total">${money(extra ? taxable : taxable + gstAmount)}</td>
         </tr>`
     })
     .join('')
@@ -200,19 +237,28 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
     .map((term) => term.trim())
     .filter(Boolean)
 
-  const totalsRows = extra
-    ? `
+  const taxValue = (amount: number) => (extra ? 'EXTRA' : money(amount))
+  const taxRows = interState
+    ? `<tr><td>IGST${fullRate}</td><td>${taxValue(totals.gst)}</td></tr>`
+    : `<tr><td>CGST${halfRate}</td><td>${taxValue(totals.gst / 2)}</td></tr>
+        <tr><td>SGST${halfRate}</td><td>${taxValue(totals.gst / 2)}</td></tr>`
+
+  const totalsRows = `
+        ${
+          totals.discount > 0
+            ? `<tr><td>Amount</td><td>${money(totals.gross)}</td></tr>
+        <tr><td>Discount</td><td>- ${money(totals.discount)}</td></tr>`
+            : ''
+        }
         <tr><td>Total</td><td>${money(totals.total)}</td></tr>
-        <tr><td>CGST${half}</td><td>EXTRA</td></tr>
-        <tr><td>SGST${half}</td><td>EXTRA</td></tr>
+        ${taxRows}
         ${totals.freight > 0 ? `<tr><td>Freight</td><td>${money(totals.freight)}</td></tr>` : ''}
-        <tr class="final"><td>Sub Total</td><td>${money(totals.subTotal)}</td></tr>`
-    : `
-        <tr><td>Total</td><td>${money(totals.total)}</td></tr>
-        <tr><td>CGST${half}</td><td>${money(totals.gst / 2)}</td></tr>
-        <tr><td>SGST${half}</td><td>${money(totals.gst / 2)}</td></tr>
-        ${totals.freight > 0 ? `<tr><td>Freight</td><td>${money(totals.freight)}</td></tr>` : ''}
-        <tr class="final"><td>Grand Total</td><td>${money(totals.grandTotal)}</td></tr>`
+        <tr class="final"><td>${extra ? 'Sub Total' : 'Grand Total'}</td><td>${money(extra ? totals.subTotal : totals.grandTotal)}</td></tr>`
+
+  // Toolbar links keep the other choice as it is.
+  const link = (gst: 'extra' | 'included', tax: 'intra' | 'inter') =>
+    `?gst=${gst}&amp;tax=${tax === 'inter' ? 'igst' : 'cgst-sgst'}`
+  const currentTax = interState ? 'inter' : 'intra'
 
   const brandLogo = safeImageSrc(company.brandLogoSrc)
   const companyLogo = safeImageSrc(company.companyLogoSrc)
@@ -283,25 +329,39 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
     .ref b { font-weight: 700; width: 21mm; flex: none; }
     .ref i { font-style: normal; font-weight: 700; margin-right: 1.5mm; }
 
-    table.items { width: 100%; border-collapse: collapse; margin-top: 13mm; }
+    /* Ten columns on A4: the table runs a little wider than the text above it, and
+       figures use a compact face so amounts up to 99,99,999.99 fit on one line. */
+    table.items { width: calc(100% + 6mm); margin: 11mm -4mm 0 -2mm; border-collapse: collapse; table-layout: fixed; }
     table.items thead th {
-      font-size: 14px; font-weight: 700; letter-spacing: .4px; text-align: left;
-      padding: 0 2mm 3mm; border-bottom: 1.5px solid var(--brand);
+      font-size: 9px; font-weight: 700; letter-spacing: .2px; text-align: right; white-space: nowrap;
+      padding: 0 1.2mm 2.5mm; border-bottom: 1.5px solid var(--brand); vertical-align: bottom;
     }
-    table.items tbody td { padding: 3.5mm 2mm; vertical-align: top; border-bottom: 1px solid var(--rule); font-size: 12.5px; }
+    table.items tbody td {
+      padding: 3mm 1.2mm; vertical-align: top; border-bottom: 1px solid var(--rule);
+      font-family: Arial, Helvetica, sans-serif; font-size: 10.5px; text-align: right;
+      font-variant-numeric: tabular-nums; white-space: nowrap;
+    }
     table.items tr { break-inside: avoid; page-break-inside: avoid; }
     table.items thead { display: table-header-group; }
-    .c-sno { width: 16mm; padding-left: 6mm !important; font-size: 13.5px !important; }
-    .c-qty { width: 22mm; text-align: center !important; }
-    .c-rate { width: 32mm; text-align: center !important; }
-    .c-price { width: 30mm; text-align: center !important; }
-    th.c-sno { padding-left: 3mm !important; font-size: 14px !important; }
-    .less { font-size: 10px; color: #666; margin-top: 1mm; }
-    .product { display: flex; align-items: flex-start; gap: 4mm; }
-    .product-text { flex: 1; min-width: 0; padding-top: .5mm; }
-    .product-name { font-size: 13px; letter-spacing: .3px; overflow-wrap: anywhere; }
-    .product-desc { font-size: 12.5px; letter-spacing: .3px; white-space: pre-line; overflow-wrap: anywhere; }
-    .product-img { width: 25mm; height: 28mm; object-fit: contain; flex: none; }
+    table.items th.c-sno, table.items td.c-sno { width: 12mm; text-align: left; padding-left: 2.5mm; }
+    table.items th.c-product, table.items td.c-product { text-align: left; white-space: normal; }
+    table.items td.c-product { font-family: inherit; }
+    table.items th.c-hsn, table.items td.c-hsn { width: 14.5mm; text-align: center; }
+    table.items th.c-qty, table.items td.c-qty { width: 9mm; text-align: center; }
+    table.items th.c-rate { width: 19mm; }
+    table.items th.c-disc { width: 19mm; }
+    table.items th.c-taxable { width: 19.5mm; }
+    table.items th.c-pct, table.items td.c-pct { width: 10.5mm; text-align: center; }
+    table.items th.c-gst { width: 19mm; }
+    table.items th.c-total { width: 21mm; }
+    table.items td.c-total { font-weight: 700; }
+    .less { font-size: 9px; color: #666; margin-top: .6mm; }
+    .product { display: flex; align-items: flex-start; gap: 2.2mm; }
+    .product-text { flex: 1; min-width: 0; }
+    .product-name { font-size: 11.5px; font-weight: 600; letter-spacing: .2px; overflow-wrap: anywhere; }
+    .product-desc { font-size: 10px; margin-top: .6mm; white-space: pre-line; overflow-wrap: anywhere; }
+    .product-sku { font-size: 8.5px; color: #666; margin-top: .8mm; font-family: ui-monospace, Menlo, Consolas, monospace; overflow-wrap: anywhere; }
+    .product-img { width: 15mm; height: 17mm; object-fit: contain; flex: none; }
 
     table.totals { margin: 9mm 5mm 0 auto; border-collapse: collapse; font-size: 13.5px; }
     table.totals td { padding: 1.3mm 0; letter-spacing: .4px; }
@@ -347,7 +407,9 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
 <body>
   <div class="toolbar">
     <button type="button" class="primary" id="print-button">Print / Save as PDF</button>
-    <a href="?gst=${extra ? 'included' : 'extra'}">${extra ? 'Show GST amounts' : 'Show GST as EXTRA'}</a>
+    <a href="${link(extra ? 'included' : 'extra', currentTax)}">${extra ? 'Show GST amounts' : 'Show GST as EXTRA'}</a>
+    <a href="${link(input.gstMode, interState ? 'intra' : 'inter')}">${interState ? 'Switch to CGST + SGST' : 'Switch to IGST'}</a>
+    ${input.taxTypeAssumed ? '<span class="hint">Customer state not on record — assumed same state.</span>' : ''}
     <span class="hint">In the print dialog choose A4 and turn on “Background graphics”.</span>
   </div>
 
@@ -390,13 +452,18 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
       <thead>
         <tr>
           <th class="c-sno">S NO.</th>
-          <th>PRODUCT</th>
+          <th class="c-product">PRODUCT</th>
+          <th class="c-hsn">HSN</th>
           <th class="c-qty">QTY</th>
           <th class="c-rate">RATE</th>
-          <th class="c-price">PRICE</th>
+          <th class="c-disc">DISCOUNT</th>
+          <th class="c-taxable">TAXABLE</th>
+          <th class="c-pct">GST %</th>
+          <th class="c-gst">GST AMT</th>
+          <th class="c-total">TOTAL</th>
         </tr>
       </thead>
-      <tbody>${rows || '<tr><td colspan="5" style="text-align:center;color:#888;padding:8mm">No items</td></tr>'}</tbody>
+      <tbody>${rows || '<tr><td colspan="10" style="text-align:center;color:#888;padding:8mm">No items</td></tr>'}</tbody>
     </table>
 
     <table class="totals"><tbody>${totalsRows}</tbody></table>
@@ -430,6 +497,17 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
   </div>
   <script${input.nonce ? ` nonce="${escapeHtml(input.nonce)}"` : ''}>
     document.getElementById('print-button').addEventListener('click', function () { window.print() })
+    // If the small copy of a product photo fails, load the original once.
+    Array.prototype.forEach.call(document.querySelectorAll('img[data-fallback]'), function (img) {
+      function useOriginal() {
+        var original = img.getAttribute('data-fallback')
+        img.removeAttribute('data-fallback')
+        img.removeEventListener('error', useOriginal)
+        if (original) img.src = original
+      }
+      img.addEventListener('error', useOriginal)
+      if (img.complete && img.naturalWidth === 0) useOriginal()
+    })
     ${input.autoPrint ? "window.addEventListener('load', function () { setTimeout(function () { window.print() }, 400) })" : ''}
   </script>
 </body>

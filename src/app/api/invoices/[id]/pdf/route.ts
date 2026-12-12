@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { prefetchItemImages } from '@/lib/utils/fetch-image'
+import { documentImage } from '@/lib/utils/document-image'
 import { escapeHtml } from '@/lib/documents/quotation-html'
 import { getRequestUser } from '@/lib/server/context'
 
@@ -18,10 +18,10 @@ function jsString(value: unknown): string {
     .replace(/\u2029/g, '\\u2029')
 }
 
-/** Only web and inline images may be used as an <img> source. */
+/** Only web, same-site and inline images may be used as an <img> source. */
 function safeImageSrc(src: string | null | undefined): string | null {
   if (!src) return null
-  return /^(https?:\/\/|data:image\/(png|jpe?g|webp|gif|avif);base64,)/i.test(src.trim()) ? src.trim() : null
+  return /^(https?:\/\/|\/(?!\/)|data:image\/(png|jpe?g|webp|gif|avif);base64,)/i.test(src.trim()) ? src.trim() : null
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
@@ -125,8 +125,8 @@ export async function GET(
   const grandTotal: number = (invoice.grand_total as number) ?? (itemsGrand + cardSurcharge + surchargeGst)
   const paymentCardType: string = (invoice as any).payment_card_type ?? ''
 
-  // Pre-fetch all product images server-side → embed as base64 so they print reliably
-  const imageCache = await prefetchItemImages(items)
+  // Product photos are shown from a small cached copy (see document-image.ts) instead
+  // of being downloaded at full size and embedded, which made this page slow to open.
 
   const itemRows = items
     .map((item, idx) => {
@@ -142,9 +142,11 @@ export async function GET(
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0">
           <div style="display:flex;align-items:center;gap:10px">
             ${(() => {
-                const src = safeImageSrc(item.image_url ? (imageCache.get(item.image_url) ?? item.image_url) : null)
+                const image = documentImage(item.image_url)
+                const src = safeImageSrc(image?.src)
+                const fallback = safeImageSrc(image?.fallback)
                 return src
-                  ? `<img src="${esc(src)}" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #e8e8e8;flex-shrink:0" />`
+                  ? `<img src="${esc(src)}"${fallback && fallback !== src ? ` data-fallback="${esc(fallback)}"` : ''} alt="" style="width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #e8e8e8;flex-shrink:0" />`
                   : `<div style="width:72px;height:72px;border-radius:6px;background:#f4f4f4;border:1px solid #e8e8e8;flex-shrink:0"></div>`
               })()
             }
@@ -579,6 +581,18 @@ export async function GET(
         width: 72, height: 72, correctLevel: QRCode.CorrectLevel.M,
       })
     } catch(e) {}
+
+    // If the small copy of a product photo fails, load the original once.
+    document.querySelectorAll('img[data-fallback]').forEach((img) => {
+      const useOriginal = () => {
+        const original = img.getAttribute('data-fallback')
+        img.removeAttribute('data-fallback')
+        img.removeEventListener('error', useOriginal)
+        if (original) img.src = original
+      }
+      img.addEventListener('error', useOriginal)
+      if (img.complete && img.naturalWidth === 0) useOriginal()
+    })
 
     if (new URLSearchParams(window.location.search).get('print') === '1') {
       window.addEventListener('load', () => window.print())
