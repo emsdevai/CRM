@@ -11,8 +11,8 @@ export async function middleware(request: NextRequest) {
 
   const { pathname } = request.nextUrl
 
+  // "/" is the public welcome page; it sends signed-in users on to the dashboard.
   const isProtected =
-    pathname === '/' ||
     pathname.startsWith('/dashboard') ||
     pathname.startsWith('/leads') ||
     pathname.startsWith('/quotations') ||

@@ -25,6 +25,11 @@ import { getDocumentDefaults } from '@/lib/server/company'
 import { computeDocumentTotals, parseTerms } from '@/lib/document-totals'
 import { chargesFromRecord, resolveTaxChoice } from '@/lib/document-charges'
 import { DocumentTotalsBox } from '@/components/shared/document-charges'
+import { QuotationShare } from '@/components/quotations/quotation-share'
+import { QuotationOwnerSelect } from '@/components/quotations/quotation-owner'
+import { quotationSharePath, whatsappNumber } from '@/lib/share-link'
+import { shareSecret } from '@/lib/server/share-secret'
+import { DEFAULT_QUOTATION_COMPANY } from '@/lib/documents/quotation-html'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -73,6 +78,19 @@ export default async function QuotationDetailPage({ params }: PageProps) {
 
   const shortId = quotationLabel(quotation as { id: string; quote_no?: string | null })
 
+  // The customer's link (WhatsApp / copy). Empty when the server has no signing secret.
+  const secret = shareSecret()
+  const sharePath = secret ? quotationSharePath(id, secret) : null
+  const sharePhone =
+    record.billed_to?.phone || record.customer?.phone || record.lead?.phone || null
+
+  // Admins and managers can hand the quotation to someone else.
+  let staff: { id: string; name: string; role?: string | null }[] = []
+  if (isManagerOrAdmin) {
+    const { data: people } = await supabase.from('profiles').select('id, name, role').order('name')
+    staff = (people ?? []) as typeof staff
+  }
+
   const quotationTitle = (quotation as any).title as string | null
 
   return (
@@ -84,7 +102,7 @@ export default async function QuotationDetailPage({ params }: PageProps) {
           { label: `#${shortId}` },
         ]}
         actions={
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center justify-end gap-2">
             <Link
               href={`/api/quotations/${id}/pdf`}
               target="_blank"
@@ -94,6 +112,15 @@ export default async function QuotationDetailPage({ params }: PageProps) {
               <Download className="w-3.5 h-3.5" />
               Download PDF
             </Link>
+            {sharePath && (
+              <QuotationShare
+                sharePath={sharePath}
+                whatsappTo={whatsappNumber(sharePhone)}
+                customerName={recipient?.name ?? null}
+                quoteNo={shortId}
+                companyName={DEFAULT_QUOTATION_COMPANY.name}
+              />
+            )}
             <QuotationStageBadge stage={quotation.stage} />
             {/* Admin/manager can always edit; salesperson can edit their own non-final quotations */}
             {(role === 'admin' || role === 'manager' ||
@@ -193,12 +220,17 @@ export default async function QuotationDetailPage({ params }: PageProps) {
         <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-4 space-y-3">
           <div className="flex items-center gap-2 text-xs font-medium text-zinc-500 uppercase tracking-wide">
             <Building2 className="w-3.5 h-3.5" />
-            Created By
+            Owner
           </div>
           <div>
             <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
               {quotation.creator?.name ?? 'Unknown'}
             </p>
+            {isManagerOrAdmin && staff.length > 0 && (
+              <div className="mt-2">
+                <QuotationOwnerSelect quotationId={id} ownerId={quotation.created_by ?? null} people={staff} />
+              </div>
+            )}
             {quotation.approver && (
               <p className="text-sm text-emerald-600 dark:text-emerald-400 mt-1">
                 Approved by {quotation.approver.name}

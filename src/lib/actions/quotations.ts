@@ -1012,6 +1012,45 @@ export async function updateQuotationMeta(
 }
 
 // ---------------------------------------------------------------------------
+// CHANGE OWNER — admin or manager hands a quotation to another member of staff
+// ---------------------------------------------------------------------------
+export async function updateQuotationOwner(
+  id: string,
+  ownerId: string,
+): Promise<{ error: string | null }> {
+  try {
+    const { supabase, user, profile } = await getCurrentUserProfile()
+    if (!user || !profile) return { error: 'Unauthorized' }
+    if (profile.role !== 'admin' && profile.role !== 'manager') {
+      return { error: 'Only an admin or manager can change the owner of a quotation' }
+    }
+
+    const { data: owner } = await supabase
+      .from('profiles')
+      .select('id')
+      .eq('id', ownerId)
+      .maybeSingle()
+    if (!owner) return { error: 'That person was not found' }
+
+    const { data: updated, error } = await supabase
+      .from('quotations')
+      .update({ created_by: ownerId })
+      .eq('id', id)
+      .select('id')
+
+    if (error) return { error: error.message }
+    if (!updated || updated.length === 0) {
+      return { error: 'This quotation could not be changed with your access' }
+    }
+    revalidatePath('/quotations')
+    revalidatePath(`/quotations/${id}`)
+    return { error: null }
+  } catch {
+    return { error: 'Unexpected error' }
+  }
+}
+
+// ---------------------------------------------------------------------------
 // UPDATE FULL (all fields + items) — admin or owner of Draft
 // ---------------------------------------------------------------------------
 export async function updateQuotationFull(
