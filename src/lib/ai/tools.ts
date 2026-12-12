@@ -7,6 +7,7 @@ import { FURNITURE_CATEGORIES, LEAD_SOURCES, LEAD_STAGES, PAYMENT_STATUSES, QUOT
 import { cleanLeadDraft } from '@/lib/ai/lead-draft'
 import { canEditLead, LEAD_VIEW_ONLY_MESSAGE } from '@/lib/lead-access'
 import { getStaffDirectory } from '@/lib/server/staff-directory'
+import { WRITE_TOOLS } from '@/lib/ai/write-tools'
 import { DELIVERY_STATUSES, daysUntilDue, getDeliveryBucket } from '@/lib/delivery'
 import { quotationLabel } from '@/lib/quotation'
 import type { SessionContext } from '@/lib/server/context'
@@ -25,10 +26,10 @@ import {
 // Tools the CRM assistant can call.
 //
 // Rules every tool follows:
-//   • The lookup tools are read-only. The only things the assistant can change
-//     are leads: create one, move its stage, add a note (create_lead,
-//     update_lead). Those follow the same rule as the screens — see
-//     lib/lead-access.ts — and it can never delete anything.
+//   • The lookup tools in this file are read-only. What the assistant can
+//     change: leads (create_lead, update_lead, here) and customers, quotations,
+//     invoices and products (lib/ai/write-tools.ts). Those go through the same
+//     rules as the screens, and the assistant can never delete anything.
 //   • Runs on the caller's own Supabase session, so Row Level Security applies,
 //     and additionally filters by `ctx.scopeIds` (own / team / everything).
 //     Leads are the exception: everyone on the staff can see every lead.
@@ -122,6 +123,7 @@ function shapeDelivery(row: DeliveryRow, today: string) {
     payment_status: row.payment_status,
     amount: row.grand_total ?? 0,
     salesperson: row.salesperson?.name ?? null,
+    invoice_id: row.id,
     link: `/invoices/${row.id}`,
   }
 }
@@ -497,6 +499,7 @@ const searchInvoices = defineTool({
             : null,
         items: ((inv.items ?? []) as Row[]).map((item) => `${item.qty ?? 1} x ${item.name ?? 'Item'}`),
         salesperson: inv.salesperson?.name ?? null,
+        invoice_id: inv.id,
         link: `/invoices/${inv.id}`,
       })),
     }
@@ -576,6 +579,7 @@ const searchQuotations = defineTool({
         days_since_last_update: daysBetween(toISTDate(q.updated_at ?? q.created_at), today),
         items: ((q.items ?? []) as Row[]).map((item) => `${item.qty ?? 1} x ${item.name ?? 'Item'}`),
         created_by: q.creator?.name ?? null,
+        quotation_id: q.id,
         link: `/quotations/${q.id}`,
       })),
     }
@@ -644,6 +648,7 @@ const searchCustomers = defineTool({
         city: c.city,
         lifetime_spend: c.total_spent ?? 0,
         customer_since: toISTDate(c.created_at),
+        customer_id: c.id,
         link: `/customers/${c.id}`,
         ...(orders.has(c.id)
           ? {
@@ -806,6 +811,8 @@ const searchProducts = defineTool({
         stock_state: (p.stock ?? 0) <= 0 ? 'out of stock' : (p.stock ?? 0) <= (p.reorder_level ?? 0) ? 'low' : 'ok',
         units_sold: p.sold_count,
         ...(canSeeCost ? { cost: p.cost, margin_pct: p.margin_pct } : {}),
+        gst_pct: p.gst_pct,
+        product_id: p.id,
         link: `/inventory/${p.id}`,
       })),
     }
@@ -936,16 +943,39 @@ const updateLead = defineTool({
   name: 'update_lead',
   label: 'Updating the lead',
   description:
-    'Changes an existing lead: moves it to another pipeline stage and / or adds a note to its history (a call summary, a follow-up, what the customer said). Needs the lead_id from search_leads or create_lead — search first if you do not have it. Only works on leads the user may change (can_change).',
+    'Changes an existing lead: any of its details (name, phone, e-mail, address, city, state, source, interested categories, budget), its pipeline stage, and / or adds a note to its history (a call summary, a follow-up, what the customer said). Give only what changes. Needs the lead_id from search_leads or create_lead — search first if you do not have it. Only works on leads the user may change (can_change).',
   schema: z
     .object({
       lead_id: z.string().uuid().describe('lead_id from a search_leads or create_lead result.'),
       stage: z.enum(LEAD_STAGES).optional().describe('New stage, only if the user asked to move it.'),
+      name: z.string().trim().min(2).max(120).optional(),
+      phone: z.string().trim().min(1).max(40).optional().describe('New phone number exactly as given.'),
+      email: z.string().trim().max(160).optional(),
+      address: z.string().trim().max(300).optional(),
+      city: z.string().trim().max(80).optional(),
+      state: z.string().trim().max(80).optional(),
+      source: z.enum(LEAD_SOURCES).optional(),
+      interested_categories: z.array(z.enum(LEAD_CATEGORY_VALUES)).max(8).optional().describe('The full new list of rooms.'),
+      estimated_value: z.number().positive().max(1e9).optional().describe('Budget in rupees.'),
       note: z.string().trim().min(1).max(1000).optional().describe('Note to add to the lead history. Keep the user\'s own wording and language; do not translate it.'),
     })
     .strict(),
   async run(ctx, input) {
-    if (!input.stage && !input.note) return { error: 'Give a stage, a note, or both.' }
+    const { lead_id: _leadId, stage: _stage, note: _note, ...detailInput } = input
+    const details: Row = {}
+    if (Object.values(detailInput).some((value) => value !== undefined)) {
+      const clean = cleanLeadDraft(detailInput, LEAD_CATEGORY_VALUES, LEAD_SOURCES)
+      if (detailInput.phone !== undefined && !clean.phone) {
+        return { error: `"${detailInput.phone}" is not a complete phone number (10 digits needed). Nothing was changed.` }
+      }
+      if (detailInput.email !== undefined && detailInput.email !== '' && !clean.email) {
+        return { error: `"${detailInput.email}" is not a valid e-mail address. Nothing was changed.` }
+      }
+      Object.assign(details, clean)
+    }
+    if (!input.stage && !input.note && Object.keys(details).length === 0) {
+      return { error: 'Nothing to change was given.' }
+    }
 
     const { data: lead } = await ctx.supabase
       .from('leads')
@@ -956,6 +986,11 @@ const updateLead = defineTool({
     if (!canChangeLead(ctx, lead.assigned_to)) return { error: LEAD_VIEW_ONLY_MESSAGE }
 
     const done: string[] = []
+    if (Object.keys(details).length > 0) {
+      const { error } = await ctx.supabase.from('leads').update(details).eq('id', lead.id)
+      if (error) return { error: `The lead could not be changed: ${error.message}` }
+      done.push(...Object.entries(details).map(([key, value]) => `${key.replace(/_/g, ' ')} → ${Array.isArray(value) ? value.join(', ') : value}`))
+    }
     if (input.stage && input.stage !== lead.stage) {
       const { error } = await ctx.supabase.from('leads').update({ stage: input.stage }).eq('id', lead.id)
       if (error) return { error: `The stage could not be changed: ${error.message}` }
@@ -983,7 +1018,7 @@ const updateLead = defineTool({
     return {
       updated: done.length > 0,
       done: done.length > 0 ? done : [`already in stage ${lead.stage}; nothing to change`],
-      lead: { name: lead.name, stage: input.stage ?? lead.stage, lead_id: lead.id, link: `/leads/${lead.id}` },
+      lead: { name: details.name ?? lead.name, stage: input.stage ?? lead.stage, lead_id: lead.id, link: `/leads/${lead.id}` },
     }
   },
 })
@@ -991,6 +1026,7 @@ const updateLead = defineTool({
 const TOOLS = [
   createLead,
   updateLead,
+  ...WRITE_TOOLS,
   getBusinessOverview,
   getDeliveries,
   getSalesSummary,
@@ -1030,7 +1066,8 @@ export async function runAssistantTool(
   if (!parsed.success) {
     return {
       content: JSON.stringify({
-        error: 'Invalid tool input.',
+        error:
+          'Invalid tool input — nothing was done. If an id was wrong, search for the record to get its id, then call this tool again before replying to the user.',
         issues: parsed.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`),
       }),
       isError: true,

@@ -9,7 +9,7 @@ import Link from 'next/link'
 // clickable, so model output can never run script or send staff to another site.
 // -----------------------------------------------------------------------------
 
-const INLINE = /(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\([^)\s]+\))/g
+const INLINE = /(\*\*[^*\n]+\*\*|\[[^\]\n]+\]\(\s*[^)\s]+\s*\))/g
 
 function isInternalPath(href: string): boolean {
   return /^\/(?!\/)[A-Za-z0-9\-._~/?#=&%]*$/.test(href)
@@ -21,9 +21,11 @@ function renderInline(text: string, onNavigate?: () => void): ReactNode[] {
     if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
       return <strong key={index} className="font-semibold">{part.slice(2, -2)}</strong>
     }
-    const link = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(part)
+    const link = /^\[([^\]]+)\]\(\s*([^)\s]+)\s*\)$/.exec(part)
     if (link) {
-      const [, label, href] = link
+      // The model now and then writes "( /path)" or "\/path": still the same link.
+      const label = link[1]
+      const href = link[2].replace(/\\/g, '')
       if (isInternalPath(href)) {
         return (
           <Link
