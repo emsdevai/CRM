@@ -146,7 +146,7 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
       ) : (
         <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 overflow-hidden bg-white dark:bg-zinc-900">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[820px]">
+            <table className="phone-cards w-full min-w-[820px]">
               <thead>
                 <tr className="border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/30">
                   <th className="px-4 py-3 text-left text-xs font-medium text-zinc-500">Invoice #</th>

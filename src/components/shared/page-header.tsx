@@ -29,7 +29,7 @@ export function PageHeader({
       {breadcrumb && breadcrumb.length > 0 && (
         <nav
           aria-label="Breadcrumb"
-          className="flex items-center gap-1 mb-2"
+          className="flex flex-wrap items-center gap-1 mb-2"
         >
           {breadcrumb.map((item, index) => (
             <span key={index} className="flex items-center gap-1">
@@ -52,9 +52,10 @@ export function PageHeader({
       )}
 
       {/* Title row */}
-      <div className="flex items-start justify-between gap-4">
+      {/* On a phone the actions sit under the title and wrap, instead of squeezing it. */}
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-zinc-900 leading-tight truncate">
+          <h1 className="text-xl font-semibold text-zinc-900 leading-tight break-words sm:truncate">
             {title}
           </h1>
           {description && (
@@ -65,7 +66,7 @@ export function PageHeader({
         </div>
 
         {actions && (
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:flex-shrink-0 sm:justify-end">
             {actions}
           </div>
         )}

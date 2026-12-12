@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import Image from 'next/image'
+import { SafeImage as Image } from '@/components/shared/safe-image'
 import {
   TrendingUp,
   Target,
@@ -78,7 +78,7 @@ function RecentLeadsTable({
         </Link>
       </div>
       <div className="overflow-x-auto flex-1">
-        <table className="w-full text-sm">
+        <table className="phone-cards w-full text-sm">
           <thead>
             <tr className="border-b border-zinc-100">
               <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400">Name</th>
@@ -146,7 +146,7 @@ function RecentInvoicesTable({
         </Link>
       </div>
       <div className="overflow-x-auto flex-1">
-        <table className="w-full text-sm">
+        <table className="phone-cards w-full text-sm">
           <thead>
             <tr className="border-b border-zinc-100">
               <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400">Invoice</th>
@@ -208,7 +208,7 @@ function BestSellersTable({ products }: { products: Product[] }) {
         </Link>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="phone-cards w-full text-sm">
           <thead>
             <tr className="border-b border-zinc-100">
               <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400">#</th>

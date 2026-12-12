@@ -183,6 +183,16 @@ export function LeadTable({ leads, loading, isAdmin, onView }: LeadTableProps) {
   }
 
   // ── Table ─────────────────────────────────────────────────────────────────
+  // One column template for the header and every row, with fixed widths for the
+  // narrow columns. (Each row used to size its own columns, so nothing lined up.)
+  // The checkbox column only exists for admins. Tablets and small laptops get a
+  // slimmer table (no Source / Created) so names are not squeezed; wide screens
+  // get every column.
+  const desktopColumns = isAdmin
+    ? 'md:grid-cols-[1.25rem_minmax(0,2fr)_7.5rem_minmax(0,1.2fr)_6.5rem_10rem] xl:grid-cols-[1.25rem_minmax(0,2fr)_7.5rem_minmax(0,1fr)_minmax(0,1.3fr)_6.5rem_5.5rem_10rem]'
+    : 'md:grid-cols-[minmax(0,2fr)_7.5rem_minmax(0,1.2fr)_6.5rem_5rem] xl:grid-cols-[minmax(0,2fr)_7.5rem_minmax(0,1fr)_minmax(0,1.3fr)_6.5rem_5.5rem_5rem]'
+  const wideOnly = new Set(['Source', 'Created'])
+
   return (
     <>
       <ConfirmDialog
@@ -208,7 +218,7 @@ export function LeadTable({ leads, loading, isAdmin, onView }: LeadTableProps) {
         )}
 
         {/* Header row */}
-        <div className="hidden sm:grid grid-cols-[auto_2fr_auto_1fr_1fr_1fr_auto_minmax(9rem,auto)] items-center gap-4 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200">
+        <div className={`hidden md:grid ${desktopColumns} items-center gap-4 px-4 py-2.5 bg-zinc-50 border-b border-zinc-200`}>
           {/* Select-all checkbox */}
           {isAdmin && (
             <input
@@ -231,7 +241,7 @@ export function LeadTable({ leads, loading, isAdmin, onView }: LeadTableProps) {
           ].map((col, i) => (
             <span
               key={i}
-              className={`text-xs font-semibold text-zinc-500 uppercase tracking-wider ${i === 6 ? 'text-right' : ''}`}
+              className={`text-xs font-semibold text-zinc-500 uppercase tracking-wider ${i === 6 ? 'text-right' : ''} ${wideOnly.has(col) ? 'hidden xl:block' : ''}`}
             >
               {col}
             </span>
@@ -245,7 +255,7 @@ export function LeadTable({ leads, loading, isAdmin, onView }: LeadTableProps) {
             return (
               <div
                 key={lead.id}
-                className={`grid grid-cols-[1fr_auto] sm:grid-cols-[auto_2fr_auto_1fr_1fr_1fr_auto_minmax(9rem,auto)] items-center gap-3 sm:gap-4 px-4 py-3 hover:bg-zinc-50 transition-colors ${isChecked ? 'bg-blue-50/40' : ''}`}
+                className={`grid grid-cols-[minmax(0,1fr)_auto] ${desktopColumns} items-center gap-3 md:gap-4 px-4 py-3 hover:bg-zinc-50 transition-colors ${isChecked ? 'bg-blue-50/40' : ''}`}
               >
                 {/* Checkbox — desktop only inline, hidden on mobile */}
                 {isAdmin && (
@@ -253,7 +263,7 @@ export function LeadTable({ leads, loading, isAdmin, onView }: LeadTableProps) {
                     type="checkbox"
                     checked={isChecked}
                     onChange={() => toggleOne(lead.id)}
-                    className="hidden sm:block w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
+                    className="hidden md:block w-4 h-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-500 cursor-pointer"
                     aria-label={`Select ${lead.name}`}
                   />
                 )}
@@ -270,19 +280,19 @@ export function LeadTable({ leads, loading, isAdmin, onView }: LeadTableProps) {
                 </div>
 
                 {/* Stage badge */}
-                <div className="flex items-start justify-end sm:justify-start">
+                <div className="flex items-start justify-end md:justify-start">
                   <StageBadge stage={lead.stage} />
                 </div>
 
                 {/* Source */}
-                <div className="hidden sm:block">
+                <div className="hidden xl:block min-w-0">
                   <span className="text-sm text-zinc-600 truncate block">
                     {lead.source ?? '—'}
                   </span>
                 </div>
 
                 {/* Assigned To */}
-                <div className="hidden sm:flex items-center gap-2 min-w-0">
+                <div className="hidden md:flex items-center gap-2 min-w-0">
                   {lead.assignee ? (
                     <>
                       <div className="w-6 h-6 rounded-full bg-blue-100 text-blue-700 text-[10px] font-bold flex items-center justify-center flex-shrink-0">
@@ -298,7 +308,7 @@ export function LeadTable({ leads, loading, isAdmin, onView }: LeadTableProps) {
                 </div>
 
                 {/* Estimated Value */}
-                <div className="hidden sm:block">
+                <div className="hidden md:block">
                   <span className="text-sm font-medium text-zinc-900 tabular-nums">
                     {lead.estimated_value != null
                       ? formatCurrency(lead.estimated_value)
@@ -307,14 +317,14 @@ export function LeadTable({ leads, loading, isAdmin, onView }: LeadTableProps) {
                 </div>
 
                 {/* Created date */}
-                <div className="hidden md:block">
+                <div className="hidden xl:block">
                   <span className="text-xs text-zinc-400">
                     {formatDate(lead.created_at)}
                   </span>
                 </div>
 
                 {/* View / Delete actions (desktop) */}
-                <div className="hidden sm:flex justify-end items-center gap-2 col-span-full sm:col-span-1">
+                <div className="hidden md:flex justify-end items-center gap-2 col-span-full md:col-span-1">
                   <Link
                     href={`/leads/${lead.id}`}
                     onClick={onView ? () => onView(lead.id) : undefined}
@@ -329,7 +339,7 @@ export function LeadTable({ leads, loading, isAdmin, onView }: LeadTableProps) {
                 </div>
 
                 {/* Mobile: checkbox row + view + delete */}
-                <div className="sm:hidden col-span-2 flex items-center justify-between pt-1">
+                <div className="md:hidden col-span-2 flex items-center justify-between pt-1">
                   <div className="flex items-center gap-2">
                     {isAdmin && (
                       <input
@@ -364,7 +374,7 @@ export function LeadTable({ leads, loading, isAdmin, onView }: LeadTableProps) {
 
         {/* Mobile bulk action bar at the bottom */}
         {isAdmin && selected.size > 0 && (
-          <div className="sm:hidden flex items-center justify-between px-4 py-3 bg-blue-50 border-t border-blue-200">
+          <div className="md:hidden flex items-center justify-between px-4 py-3 bg-blue-50 border-t border-blue-200">
             <span className="text-sm font-medium text-blue-800">
               {selected.size} selected
             </span>

@@ -18,7 +18,7 @@ import { ApprovalActions } from '@/components/quotations/approval-actions'
 import { QuotationStageActions } from '@/components/quotations/quotation-stage-actions'
 import { QuotationAdminActions } from '@/components/quotations/quotation-admin-actions'
 import type { QuotationItem } from '@/lib/types/database'
-import Image from 'next/image'
+import { SafeImage as Image } from '@/components/shared/safe-image'
 import { quotationLabel } from '@/lib/quotation'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 import { getDocumentDefaults } from '@/lib/server/company'
@@ -112,15 +112,14 @@ export default async function QuotationDetailPage({ params }: PageProps) {
               <Download className="w-3.5 h-3.5" />
               Download PDF
             </Link>
-            {sharePath && (
-              <QuotationShare
-                sharePath={sharePath}
-                whatsappTo={whatsappNumber(sharePhone)}
-                customerName={recipient?.name ?? null}
-                quoteNo={shortId}
-                companyName={DEFAULT_QUOTATION_COMPANY.name}
-              />
-            )}
+            <QuotationShare
+              quotationId={id}
+              sharePath={sharePath}
+              whatsappTo={whatsappNumber(sharePhone)}
+              customerName={recipient?.name ?? null}
+              quoteNo={shortId}
+              companyName={DEFAULT_QUOTATION_COMPANY.name}
+            />
             <QuotationStageBadge stage={quotation.stage} />
             {/* Admin/manager can always edit; salesperson can edit their own non-final quotations */}
             {(role === 'admin' || role === 'manager' ||
@@ -302,7 +301,7 @@ export default async function QuotationDetailPage({ params }: PageProps) {
           </h2>
         </div>
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[800px]">
+          <table className="phone-cards w-full min-w-[800px]">
             <thead>
               <tr className="border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/30">
                 <th className="px-4 py-2.5 text-left text-xs font-medium text-zinc-500 w-60">Product</th>

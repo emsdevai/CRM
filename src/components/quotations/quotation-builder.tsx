@@ -7,7 +7,7 @@ import {
   useRef,
   useState,
 } from 'react'
-import Image from 'next/image'
+import { SafeImage as Image } from '@/components/shared/safe-image'
 import { toast } from 'sonner'
 import {
   AlertTriangle,
@@ -1349,9 +1349,10 @@ export default function QuotationBuilder({
 
         {/* Table */}
         {items.length > 0 && (
-          <div className="overflow-x-auto">
-            <table className="w-full min-w-[920px]">
-              <thead>
+          <div className="md:overflow-x-auto">
+            {/* A table from tablet size up; on a phone each item is a card, so nothing scrolls sideways. */}
+            <table className="w-full max-md:block md:min-w-[920px]">
+              <thead className="max-md:hidden">
                 <tr className="border-b border-zinc-100 dark:border-zinc-800">
                   <th className="px-4 py-2.5 text-left text-xs font-medium text-zinc-500 w-72">Product &amp; description</th>
                   <th className="px-3 py-2.5 text-left text-xs font-medium text-zinc-500 w-24">HSN</th>
@@ -1363,7 +1364,7 @@ export default function QuotationBuilder({
                   <th className="px-3 py-2.5 w-10" />
                 </tr>
               </thead>
-              <tbody className="divide-y divide-zinc-50 dark:divide-zinc-800/60">
+              <tbody className="divide-y divide-zinc-100 dark:divide-zinc-800/60 max-md:block">
                 {items.map((item) => (
                   <LineItemRow
                     key={item.id}
@@ -1676,9 +1677,9 @@ function LineItemRow({
   const discountExceeded = item.discount_pct >= maxDiscountPct && maxDiscountPct < 100
 
   return (
-    <tr className="group hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 align-top">
+    <tr className="group hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 align-top max-md:relative max-md:grid max-md:grid-cols-2 max-md:gap-3 max-md:p-4">
       {/* Product info */}
-      <td className="px-4 py-3">
+      <td className="px-4 py-3 max-md:col-span-2 max-md:p-0 max-md:pr-10">
         <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-md bg-zinc-100 dark:bg-zinc-800 overflow-hidden flex-none flex items-center justify-center">
             {item.image_url ? (
@@ -1701,6 +1702,9 @@ function LineItemRow({
             </p>
             {item.sku && (
               <p className="text-xs text-zinc-400">{item.sku}</p>
+            )}
+            {item.hsn_code && (
+              <p className="text-xs text-zinc-400 md:hidden">HSN {item.hsn_code}</p>
             )}
             {item.is_custom && (
               <span className="inline-flex items-center px-1.5 py-0.5 rounded text-xs bg-violet-100 text-violet-700 dark:bg-violet-900/30 dark:text-violet-300">
@@ -1731,14 +1735,15 @@ function LineItemRow({
       </td>
 
       {/* HSN */}
-      <td className="px-3 py-3">
+      <td className="px-3 py-3 max-md:hidden">
         <span className="text-xs text-zinc-500 font-mono">
           {item.hsn_code || '—'}
         </span>
       </td>
 
       {/* Qty */}
-      <td className="px-3 py-3">
+      <td className="px-3 py-3 max-md:p-0">
+        <span className="mb-1 block text-[11px] font-medium text-zinc-500 md:hidden">Qty</span>
         <input
           type="number"
           min="1"
@@ -1748,7 +1753,7 @@ function LineItemRow({
             if (!isNaN(v) && v > 0) onUpdate({ qty: v })
           }}
           className={cn(
-            'w-16 text-right px-2 py-1 text-sm rounded-md border',
+            'w-16 max-md:w-full max-md:py-2 text-right px-2 py-1 text-sm rounded-md border',
             'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900',
             'focus:outline-none focus:ring-2 focus:ring-blue-500/20',
           )}
@@ -1756,7 +1761,8 @@ function LineItemRow({
       </td>
 
       {/* Unit Price */}
-      <td className="px-3 py-3">
+      <td className="px-3 py-3 max-md:p-0">
+        <span className="mb-1 block text-[11px] font-medium text-zinc-500 md:hidden">Unit price (₹)</span>
         <input
           type="number"
           min="0"
@@ -1767,7 +1773,7 @@ function LineItemRow({
             if (!isNaN(v) && v >= 0) onUpdate({ unit_price: v })
           }}
           className={cn(
-            'w-24 text-right px-2 py-1 text-sm rounded-md border',
+            'w-24 max-md:w-full max-md:py-2 text-right px-2 py-1 text-sm rounded-md border',
             'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900',
             'focus:outline-none focus:ring-2 focus:ring-blue-500/20',
           )}
@@ -1775,7 +1781,8 @@ function LineItemRow({
       </td>
 
       {/* Discount% */}
-      <td className="px-3 py-3">
+      <td className="px-3 py-3 max-md:p-0">
+        <span className="mb-1 block text-[11px] font-medium text-zinc-500 md:hidden">Discount</span>
         <div className="relative">
           <input
             type="number"
@@ -1790,7 +1797,7 @@ function LineItemRow({
               onUpdate({ discount_pct: v })
             }}
             className={cn(
-              'w-20 text-right px-2 py-1 text-sm rounded-md border pr-6',
+              'w-20 max-md:w-full max-md:py-2 text-right px-2 py-1 text-sm rounded-md border pr-6',
               discountExceeded
                 ? 'border-amber-300 dark:border-amber-700 bg-amber-50 dark:bg-amber-950/30'
                 : 'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900',
@@ -1809,12 +1816,13 @@ function LineItemRow({
       </td>
 
       {/* GST% */}
-      <td className="px-3 py-3">
+      <td className="px-3 py-3 max-md:p-0">
+        <span className="mb-1 block text-[11px] font-medium text-zinc-500 md:hidden">GST</span>
         <select
           value={item.gst_pct}
           onChange={(e) => onUpdate({ gst_pct: parseFloat(e.target.value) })}
           className={cn(
-            'w-16 text-right px-1 py-1 text-sm rounded-md border appearance-none',
+            'w-16 max-md:w-full max-md:py-2 text-right px-1 py-1 text-sm rounded-md border appearance-none',
             'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900',
             'focus:outline-none focus:ring-2 focus:ring-blue-500/20',
           )}
@@ -1828,14 +1836,15 @@ function LineItemRow({
       </td>
 
       {/* Line Total */}
-      <td className="px-3 py-3 text-right">
+      <td className="px-3 py-3 text-right max-md:col-span-2 max-md:flex max-md:items-center max-md:justify-between max-md:border-t max-md:border-zinc-100 max-md:p-0 max-md:pt-3">
+        <span className="text-xs font-medium text-zinc-500 md:hidden">Line total</span>
         <span className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
           {formatCurrency(item.line_total)}
         </span>
       </td>
 
       {/* Remove */}
-      <td className="px-3 py-3">
+      <td className="px-3 py-3 max-md:absolute max-md:right-2 max-md:top-2 max-md:p-0">
         <button
           type="button"
           onClick={onRemove}

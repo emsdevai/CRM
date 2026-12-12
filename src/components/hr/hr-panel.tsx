@@ -619,7 +619,7 @@ function LeaveTab({
               <div className="py-10 text-center text-sm text-zinc-400">No {filter !== 'All' ? filter.toLowerCase() + ' ' : ''}leave requests</div>
             ) : (
               <div className="overflow-x-auto">
-                <table className="w-full text-sm">
+                <table className="phone-cards w-full text-sm">
                   <thead>
                     <tr className="border-b border-zinc-100 bg-zinc-50/50">
                       <th className="text-left px-4 py-3 text-xs font-medium text-zinc-400">Employee</th>
@@ -687,7 +687,7 @@ function LeaveTab({
           <h2 className="text-sm font-semibold text-zinc-900 mb-3">Team Leave Balances — {year}</h2>
           <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="phone-cards w-full text-sm">
                 <thead>
                   <tr className="border-b border-zinc-100 bg-zinc-50/50">
                     <th className="text-left px-4 py-3 text-xs font-medium text-zinc-400">Employee</th>
@@ -738,7 +738,7 @@ function LeaveTab({
             <div className="py-10 text-center text-sm text-zinc-400">No leave applications yet</div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="phone-cards w-full text-sm">
                 <thead>
                   <tr className="border-b border-zinc-100 bg-zinc-50/50">
                     <th className="text-left px-4 py-3 text-xs font-medium text-zinc-400">Type</th>
@@ -1053,7 +1053,7 @@ function AttendanceTab({
           </div>
           <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
             <div className="overflow-x-auto">
-              <table className="w-full text-sm">
+              <table className="phone-cards w-full text-sm">
                 <thead>
                   <tr className="border-b border-zinc-100 bg-zinc-50/50">
                     <th className="text-left px-4 py-3 text-xs font-medium text-zinc-400">Employee</th>

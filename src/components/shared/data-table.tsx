@@ -88,7 +88,7 @@ export function DataTable<T>({
     <div className={cn('flex flex-col', className)}>
       {/* Table wrapper with horizontal scroll */}
       <div className="overflow-x-auto rounded-lg border border-zinc-200 bg-white">
-        <table className="w-full text-sm">
+        <table className="phone-cards w-full text-sm">
           <thead>
             <tr className="border-b border-zinc-100 bg-zinc-50">
               {columns.map((col) => (

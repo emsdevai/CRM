@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { PhoneTableLabels } from '@/components/shared/phone-table-labels'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Topbar } from '@/components/layout/topbar'
 import { ChatWidget } from '@/components/chat/chat-widget'
@@ -15,7 +16,7 @@ export function DashboardShell({ profile, children }: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   return (
-    <div className="flex h-screen overflow-hidden bg-zinc-50">
+    <div className="flex h-dvh overflow-hidden bg-zinc-50">
       <Sidebar
         profile={profile}
         isOpen={sidebarOpen}
@@ -27,10 +28,11 @@ export function DashboardShell({ profile, children }: DashboardShellProps) {
           profile={profile}
           onMenuToggle={() => setSidebarOpen((prev) => !prev)}
         />
-        <main className="flex-1 overflow-y-auto p-6 pb-24" style={{ scrollbarGutter: 'stable' }}>{children}</main>
+        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 pb-24 sm:p-6 sm:pb-24" style={{ scrollbarGutter: 'stable' }}>{children}</main>
       </div>
 
       <ChatWidget userName={profile.name} />
+      <PhoneTableLabels />
     </div>
   )
 }

@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
 import { Download, Package, Pencil, Phone, Printer, Truck } from 'lucide-react'
-import Image from 'next/image'
+import { SafeImage as Image } from '@/components/shared/safe-image'
 import { createClient } from '@/lib/supabase/server'
 import { getInvoiceById } from '@/lib/actions/invoices'
 import { PageHeader } from '@/components/shared/page-header'
@@ -314,7 +314,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
 
         {/* Line items table */}
         <div className="overflow-x-auto">
-          <table className="w-full min-w-[900px]">
+          <table className="phone-cards w-full min-w-[900px]">
             <thead>
               <tr className="border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/20">
                 <th className="px-4 py-2.5 text-left text-xs font-medium text-zinc-500 w-8">#</th>

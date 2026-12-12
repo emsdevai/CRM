@@ -98,9 +98,9 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
               return (
                 <div
                   key={q.id}
-                  className="flex items-center gap-4 px-5 py-3.5"
+                  className="flex flex-wrap items-center gap-x-4 gap-y-2 px-4 sm:px-5 py-3.5"
                 >
-                  <div className="min-w-0 flex-1">
+                  <div className="min-w-0 flex-1 basis-40">
                     <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                       {recipient?.name ?? '—'}
                     </p>
@@ -119,7 +119,7 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
                       </p>
                     )}
                   </div>
-                  <div className="flex items-center gap-2 flex-none">
+                  <div className="flex flex-wrap items-center gap-2 max-sm:w-full sm:flex-none">
                     <Link
                       href={`/quotations/${q.id}`}
                       className="px-3 py-1.5 text-xs font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-white dark:hover:bg-zinc-800 transition-colors text-zinc-600 dark:text-zinc-300"
@@ -174,7 +174,7 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
       ) : (
         <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 overflow-hidden bg-white dark:bg-zinc-900">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[700px]">
+            <table className="phone-cards w-full min-w-[700px]">
               <thead>
                 <tr className="border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/30">
                   <th className="px-4 py-3 text-left text-xs font-medium text-zinc-500">ID</th>

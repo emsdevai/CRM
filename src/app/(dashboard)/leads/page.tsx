@@ -119,7 +119,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   }
 
   return (
-    <div className="px-4 sm:px-6 lg:px-8 py-6 max-w-screen-xl mx-auto">
+    <div className="max-w-screen-xl mx-auto">
       <LeadsShell
         leads={leads}
         salespeople={typedSalespeople}

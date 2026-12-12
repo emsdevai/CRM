@@ -78,7 +78,7 @@ export function LeaderboardTable({ entries, type = 'salesperson' }: LeaderboardT
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm">
+      <table className="phone-cards w-full text-sm">
         <thead>
           <tr className="border-b border-zinc-100">
             <th className="text-left py-2 pr-3 text-xs font-medium text-zinc-400 w-8">#</th>

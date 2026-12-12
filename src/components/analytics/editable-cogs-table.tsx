@@ -142,7 +142,7 @@ export function EditableCogsTable({ rows }: { rows: MonthlyFinancialRow[] }) {
 
   return (
     <div className="overflow-x-auto">
-      <table className="w-full text-sm min-w-[600px]">
+      <table className="phone-cards w-full text-sm min-w-[600px]">
         <thead>
           <tr className="border-b border-zinc-100 bg-zinc-50/80">
             <th className="px-5 py-2.5 text-left text-xs font-medium text-zinc-500">Month</th>

@@ -6,7 +6,7 @@ import { toast } from 'sonner'
 import {
   Loader2, Package, Search, Trash2, X, Truck, Users, UserCheck,
 } from 'lucide-react'
-import Image from 'next/image'
+import { SafeImage as Image } from '@/components/shared/safe-image'
 import { updateQuotationFull } from '@/lib/actions/quotations'
 import { searchProducts, searchLeads, searchCustomers } from '@/lib/actions/quotations'
 import { formatCurrency } from '@/lib/utils'
@@ -363,7 +363,7 @@ function AddressFields({
         <label className="text-xs text-zinc-500 mb-1 block">Address</label>
         <input className={inputCls} disabled={disabled} value={value.address} onChange={(e) => patch('address', e.target.value)} placeholder="Street / House no." />
       </div>
-      <div className="grid grid-cols-3 gap-3">
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
         <div>
           <label className="text-xs text-zinc-500 mb-1 block">City</label>
           <input className={inputCls} disabled={disabled} value={value.city} onChange={(e) => patch('city', e.target.value)} placeholder="City" />

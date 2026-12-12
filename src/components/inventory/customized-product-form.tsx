@@ -250,7 +250,7 @@ export function CustomizedProductForm({ onSubmit, onCancel, loading, isAdmin }: 
         </button>
 
         {showDimensions && (
-          <div className="mt-3 grid grid-cols-4 gap-3">
+          <div className="mt-3 grid grid-cols-2 gap-3 sm:grid-cols-4">
             <div>
               <label className={lbl}>Length</label>
               <input type="number" min={0} step={0.5} placeholder="0" {...register('dim_l')} className={inp()} />

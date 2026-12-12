@@ -29,9 +29,9 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
   const userInitials = getInitials(profile?.name)
 
   return (
-    <header className="h-16 bg-white border-b border-zinc-200 flex items-center px-4 gap-3 flex-shrink-0">
+    <header className="h-16 bg-white border-b border-zinc-200 flex items-center px-2 sm:px-4 gap-1.5 sm:gap-3 flex-shrink-0">
       {/* ── Mobile left controls ─────────────────────────────────────── */}
-      <div className="lg:hidden flex items-center gap-1">
+      <div className="lg:hidden flex items-center flex-shrink-0">
         {/* Back arrow on detail pages, hamburger on top-level */}
         {isDetailPage ? (
           <button
@@ -81,11 +81,11 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
       <GlobalSearch profile={profile} />
 
       {/* ── Right actions ────────────────────────────────────────────── */}
-      <div className="flex items-center gap-2 ml-auto flex-shrink-0">
+      <div className="flex items-center gap-1 sm:gap-2 ml-auto flex-shrink-0">
         {profile?.id && <NotificationBell userId={profile.id} />}
 
         {/* User avatar + name */}
-        <div className="flex items-center gap-2.5 pl-1">
+        <div className="flex items-center gap-2.5 sm:pl-1">
           <div
             className="w-8 h-8 rounded-full bg-blue-700 flex items-center justify-center flex-shrink-0"
             aria-hidden="true"

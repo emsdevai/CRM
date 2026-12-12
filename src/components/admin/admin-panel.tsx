@@ -161,7 +161,7 @@ function TeamTab({
       {/* Table */}
       <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
+          <table className="phone-cards w-full text-sm">
             <thead>
               <tr className="border-b border-zinc-100 bg-zinc-50/50">
                 <th className="text-left px-4 py-3 text-xs font-medium text-zinc-400">Member</th>
@@ -412,7 +412,7 @@ function DiscountTab({ rules }: { rules: DiscountRule[] }) {
                 )}
               </div>
 
-              <div className="grid grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div>
                   <label className="block text-xs font-medium text-zinc-500 mb-1.5">
                     Min Discount (%)

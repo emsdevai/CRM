@@ -343,7 +343,7 @@ export function InventoryClient({
   return (
     <div className="space-y-5">
       {/* ── Page header ──────────────────────────────────────────────────── */}
-      <div className="flex items-start justify-between gap-4">
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
           <h1 className="text-xl font-semibold text-zinc-900">
             Inventory &amp; Products
@@ -354,7 +354,7 @@ export function InventoryClient({
         </div>
 
         {(isAdminOrManager || canAddProduct) && (
-          <div className="flex items-center gap-2 flex-shrink-0">
+          <div className="flex flex-wrap items-center gap-2 sm:flex-shrink-0 sm:justify-end">
             {isAdminOrManager && (
               <>
                 <button
@@ -789,7 +789,7 @@ function TableView({
   return (
     <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="phone-cards w-full text-sm">
           <thead className="border-b border-zinc-100 bg-zinc-50/80">
             <tr>
               {/* Select-all checkbox — only in selection mode */}

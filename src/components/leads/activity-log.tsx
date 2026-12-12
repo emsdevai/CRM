@@ -197,6 +197,7 @@ export function ActivityLog({
                       </div>
                       <span
                         className="text-xs text-zinc-400 flex-shrink-0 mt-0.5"
+                        suppressHydrationWarning
                         title={formatDateTime(activity.created_at)}
                       >
                         {formatRelativeTime(activity.created_at)}

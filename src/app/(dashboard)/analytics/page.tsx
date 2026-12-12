@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import Image from 'next/image'
+import { SafeImage as Image } from '@/components/shared/safe-image'
 import { Package } from 'lucide-react'
 import { PageHeader } from '@/components/shared/page-header'
 import { SalesChart } from '@/components/analytics/sales-chart'
@@ -174,7 +174,7 @@ function InventorySection({
                 All products are well-stocked
               </p>
             ) : (
-              <table className="w-full text-sm">
+              <table className="phone-cards w-full text-sm">
                 <tbody className="divide-y divide-zinc-50">
                   {lowStock.map((p) => (
                     <tr key={p.id} className="hover:bg-zinc-50/50 transition-colors">
@@ -331,7 +331,7 @@ async function BestSellersSection() {
         <h3 className="text-sm font-semibold text-zinc-900">Top 10 Best Sellers</h3>
       </div>
       <div className="overflow-x-auto">
-        <table className="w-full text-sm">
+        <table className="phone-cards w-full text-sm">
           <thead>
             <tr className="border-b border-zinc-100">
               <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400">#</th>
