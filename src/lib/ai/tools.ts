@@ -2,7 +2,11 @@ import 'server-only'
 
 import type { AssistantTool as AssistantToolDefinition, ToolOutcome } from '@/lib/ai/openai-chat'
 import { z } from 'zod'
-import { LEAD_STAGES, PAYMENT_STATUSES, QUOTATION_STAGES } from '@/lib/constants'
+import { revalidatePath } from 'next/cache'
+import { FURNITURE_CATEGORIES, LEAD_SOURCES, LEAD_STAGES, PAYMENT_STATUSES, QUOTATION_STAGES } from '@/lib/constants'
+import { cleanLeadDraft } from '@/lib/ai/lead-draft'
+import { canEditLead, LEAD_VIEW_ONLY_MESSAGE } from '@/lib/lead-access'
+import { getStaffDirectory } from '@/lib/server/staff-directory'
 import { DELIVERY_STATUSES, daysUntilDue, getDeliveryBucket } from '@/lib/delivery'
 import { quotationLabel } from '@/lib/quotation'
 import type { SessionContext } from '@/lib/server/context'
@@ -21,9 +25,13 @@ import {
 // Tools the CRM assistant can call.
 //
 // Rules every tool follows:
-//   • READ-ONLY. The assistant can never change data.
+//   • The lookup tools are read-only. The only things the assistant can change
+//     are leads: create one, move its stage, add a note (create_lead,
+//     update_lead). Those follow the same rule as the screens — see
+//     lib/lead-access.ts — and it can never delete anything.
 //   • Runs on the caller's own Supabase session, so Row Level Security applies,
 //     and additionally filters by `ctx.scopeIds` (own / team / everything).
+//     Leads are the exception: everyone on the staff can see every lead.
 //   • Input is validated with zod before anything touches the database.
 //   • Output is small, flat JSON — amounts in rupees, dates as YYYY-MM-DD (India).
 //   • Product cost and margin are never returned to salespersons.
@@ -665,6 +673,7 @@ const searchLeads = defineTool({
       query: textField('Lead name or phone.').optional(),
       stage: z.enum(LEAD_STAGES).optional(),
       active_only: z.boolean().optional().describe('true = exclude Won and Lost.'),
+      mine_only: z.boolean().optional().describe('true = only leads assigned to the person asking ("my leads").'),
       source: textField('Lead source, e.g. Walk-in, Referral, WhatsApp.').optional(),
       created_from: dateField('Earliest creation date.').optional(),
       created_to: dateField('Latest creation date.').optional(),
@@ -676,8 +685,9 @@ const searchLeads = defineTool({
     const range = dayRange(input.created_from, input.created_to)
 
     const build = (select: string) => {
+      // Everyone on the staff can see every lead.
       let query: any = ctx.supabase.from('leads').select(select).order('created_at', { ascending: false })
-      if (ctx.scopeIds) query = query.in('assigned_to', ctx.scopeIds)
+      if (input.mine_only) query = query.eq('assigned_to', ctx.userId)
       if (input.query) {
         const pattern = likePattern(input.query)
         query = query.or(`name.ilike.${pattern},phone.ilike.${pattern}`)
@@ -692,11 +702,17 @@ const searchLeads = defineTool({
 
     const [list, stages] = await Promise.all([
       build(
-        'id, name, phone, city, stage, source, estimated_value, interested_categories, created_at, updated_at, assignee:profiles!leads_assigned_to_fkey(name)',
+        'id, name, phone, city, stage, source, estimated_value, interested_categories, created_at, updated_at, assigned_to, assignee:profiles!leads_assigned_to_fkey(name)',
       ).limit(limit),
       fetchAll(() => build('stage, estimated_value')),
     ])
     if (list.error) return { error: list.error.message }
+
+    // A colleague's profile is not readable, so their name comes from the staff directory.
+    const listed = (list.data ?? []) as Row[]
+    const staffNames = listed.some((lead) => lead.assigned_to && !lead.assignee)
+      ? new Map((await getStaffDirectory(ctx.supabase)).map((person) => [person.id, person.name]))
+      : new Map<string, string | null>()
 
     const byStage = stages.rows.reduce<Record<string, { leads: number; estimated_value: number }>>((acc, lead) => {
       acc[lead.stage] = acc[lead.stage] ?? { leads: 0, estimated_value: 0 }
@@ -719,7 +735,9 @@ const searchLeads = defineTool({
         interested_in: lead.interested_categories ?? [],
         created_on: toISTDate(lead.created_at),
         last_updated_on: toISTDate(lead.updated_at ?? lead.created_at),
-        assigned_to: lead.assignee?.name ?? null,
+        assigned_to: lead.assignee?.name ?? staffNames.get(lead.assigned_to) ?? (lead.assigned_to ? 'a colleague' : null),
+        can_change: canChangeLead(ctx, lead.assigned_to),
+        lead_id: lead.id,
         link: `/leads/${lead.id}`,
       })),
     }
@@ -798,7 +816,181 @@ const searchProducts = defineTool({
 // Registry
 // -----------------------------------------------------------------------------
 
+// -----------------------------------------------------------------------------
+// Tools that change data — leads only
+// -----------------------------------------------------------------------------
+
+const LEAD_CATEGORY_VALUES = FURNITURE_CATEGORIES.map((category) => category.value) as [string, ...string[]]
+
+/** The same rule as the lead screens: admin, the assigned person, or their manager. */
+function canChangeLead(ctx: SessionContext, assignedTo: string | null | undefined): boolean {
+  return canEditLead(
+    {
+      role: ctx.profile.role as 'admin' | 'manager' | 'salesperson',
+      userId: ctx.userId,
+      teamIds: ctx.profile.role === 'manager' ? (ctx.scopeIds ?? []) : [],
+    },
+    assignedTo,
+  )
+}
+
+const createLead = defineTool({
+  name: 'create_lead',
+  label: 'Creating the lead',
+  description:
+    'Creates a new lead (enquiry) in the CRM, assigned to the person asking. Use it as soon as the user asks to add / create / save a lead or enquiry and has given a name and a phone number; do not ask for confirmation first. Fill every field the user mentioned and leave the rest out. If a lead with the same phone already exists the tool returns it instead of creating a second one.',
+  schema: z
+    .object({
+      name: z.string().trim().min(2).max(120).describe('Customer or company name in Latin letters, without "ji", "sir", "madam".'),
+      phone: z.string().trim().min(1).max(40).describe('Phone number exactly as the user gave it. Never invent or pad digits.'),
+      email: z.string().trim().max(160).optional(),
+      city: z.string().trim().max(80).optional(),
+      state: z.string().trim().max(80).optional(),
+      address: z.string().trim().max(300).optional().describe('Locality or street, if mentioned.'),
+      source: z.enum(LEAD_SOURCES).optional().describe('How the lead came in, only if the user said so. A person who came to the showroom is "Walk-in".'),
+      interested_categories: z.array(z.enum(LEAD_CATEGORY_VALUES)).max(8).optional().describe('Rooms the wanted furniture belongs to, e.g. a sofa is "Living Room".'),
+      estimated_value: z.number().positive().max(1e9).optional().describe('Budget in rupees ("50 hazaar" = 50000, "dedh lakh" = 150000). Only if mentioned.'),
+      notes: z.string().trim().max(600).optional().describe('One or two short sentences in English: the product wanted, size, colour, timeline, follow-up asked for.'),
+      allow_duplicate: z.boolean().optional().describe('true only after the user has been told a lead with this phone exists and still wants a new one.'),
+    })
+    .strict(),
+  async run(ctx, input) {
+    const draft = cleanLeadDraft(input, LEAD_CATEGORY_VALUES, LEAD_SOURCES)
+    if (!draft.name || draft.name.length < 2) {
+      return { error: 'A name is needed to create the lead. Ask the user for it.' }
+    }
+    if (!draft.phone) {
+      return {
+        error: `"${input.phone}" is not a complete phone number: it must have 10 digits (up to 15 with a country code). Nothing was created. Ask the user for the full number.`,
+      }
+    }
+
+    if (!input.allow_duplicate) {
+      const { data: existing } = await ctx.supabase
+        .from('leads')
+        .select('id, name, phone, stage, assigned_to')
+        .ilike('phone', `%${draft.phone.slice(-10)}%`)
+        .limit(1)
+      const match = ((existing ?? []) as Row[])[0]
+      if (match) {
+        return {
+          created: false,
+          already_exists: true,
+          message: 'A lead with this phone number already exists. Nothing was created.',
+          lead: { name: match.name, phone: match.phone, stage: match.stage, can_change: canChangeLead(ctx, match.assigned_to), lead_id: match.id, link: `/leads/${match.id}` },
+        }
+      }
+    }
+
+    const { data: lead, error } = await ctx.supabase
+      .from('leads')
+      .insert({
+        name: draft.name,
+        phone: draft.phone,
+        email: draft.email ?? null,
+        city: draft.city ?? null,
+        state: draft.state ?? null,
+        address: draft.address ?? null,
+        stage: 'New',
+        source: draft.source ?? null,
+        assigned_to: ctx.userId,
+        interested_categories: draft.interested_categories ?? [],
+        estimated_value: draft.estimated_value ?? null,
+        demographic: {},
+        notes: draft.notes ?? null,
+        customer_id: null,
+      })
+      .select('id, name, phone')
+      .single()
+    if (error || !lead) return { error: `The lead could not be saved: ${error?.message ?? 'unknown error'}` }
+
+    await ctx.supabase.from('lead_activities').insert({
+      lead_id: lead.id,
+      type: 'created',
+      text: 'Lead created (through the assistant)',
+      by: ctx.userId,
+    })
+    revalidatePath('/leads')
+
+    return {
+      created: true,
+      lead: {
+        name: lead.name,
+        phone: lead.phone,
+        stage: 'New',
+        assigned_to: 'you',
+        city: draft.city ?? null,
+        source: draft.source ?? null,
+        interested_in: draft.interested_categories ?? [],
+        estimated_value: draft.estimated_value ?? null,
+        notes: draft.notes ?? null,
+        lead_id: lead.id,
+        link: `/leads/${lead.id}`,
+        create_quotation_link: `/quotations/new?lead_id=${lead.id}`,
+      },
+    }
+  },
+})
+
+const updateLead = defineTool({
+  name: 'update_lead',
+  label: 'Updating the lead',
+  description:
+    'Changes an existing lead: moves it to another pipeline stage and / or adds a note to its history (a call summary, a follow-up, what the customer said). Needs the lead_id from search_leads or create_lead — search first if you do not have it. Only works on leads the user may change (can_change).',
+  schema: z
+    .object({
+      lead_id: z.string().uuid().describe('lead_id from a search_leads or create_lead result.'),
+      stage: z.enum(LEAD_STAGES).optional().describe('New stage, only if the user asked to move it.'),
+      note: z.string().trim().min(1).max(1000).optional().describe('Note to add to the lead history. Keep the user\'s own wording and language; do not translate it.'),
+    })
+    .strict(),
+  async run(ctx, input) {
+    if (!input.stage && !input.note) return { error: 'Give a stage, a note, or both.' }
+
+    const { data: lead } = await ctx.supabase
+      .from('leads')
+      .select('id, name, stage, assigned_to')
+      .eq('id', input.lead_id)
+      .maybeSingle()
+    if (!lead) return { error: 'Lead not found.' }
+    if (!canChangeLead(ctx, lead.assigned_to)) return { error: LEAD_VIEW_ONLY_MESSAGE }
+
+    const done: string[] = []
+    if (input.stage && input.stage !== lead.stage) {
+      const { error } = await ctx.supabase.from('leads').update({ stage: input.stage }).eq('id', lead.id)
+      if (error) return { error: `The stage could not be changed: ${error.message}` }
+      await ctx.supabase.from('lead_activities').insert({
+        lead_id: lead.id,
+        type: 'stage',
+        text: `Stage changed from ${lead.stage} to ${input.stage}`,
+        by: ctx.userId,
+      })
+      done.push(`stage ${lead.stage} → ${input.stage}`)
+    }
+    if (input.note) {
+      const { error } = await ctx.supabase.from('lead_activities').insert({
+        lead_id: lead.id,
+        type: 'note',
+        text: input.note,
+        by: ctx.userId,
+      })
+      if (error) return { error: `The note could not be saved: ${error.message}`, done }
+      done.push('note added')
+    }
+    revalidatePath('/leads')
+    revalidatePath(`/leads/${lead.id}`)
+
+    return {
+      updated: done.length > 0,
+      done: done.length > 0 ? done : [`already in stage ${lead.stage}; nothing to change`],
+      lead: { name: lead.name, stage: input.stage ?? lead.stage, lead_id: lead.id, link: `/leads/${lead.id}` },
+    }
+  },
+})
+
 const TOOLS = [
+  createLead,
+  updateLead,
   getBusinessOverview,
   getDeliveries,
   getSalesSummary,
