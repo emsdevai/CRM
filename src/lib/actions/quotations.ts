@@ -13,6 +13,9 @@ import type {
   Product,
 } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
+import { nextCompanyInvoiceSequence } from '@/lib/server/invoice-number'
+import { formatInvoiceNo, nextInvoiceSequence } from '@/lib/invoice-number'
+import { todayIST } from '@/lib/utils/dates'
 
 // ---------------------------------------------------------------------------
 // Search helpers (used by QuotationBuilder client component)
@@ -601,12 +604,20 @@ export async function convertToInvoice(
     if (qError || !quotation) return { data: null, error: qError?.message ?? 'Quotation not found' }
     if (quotation.stage !== 'Sent') return { data: null, error: 'Quotation must be in Sent stage to convert' }
 
-    // Auto-generate invoice number
-    const year = new Date().getFullYear()
-    const { count } = await supabase
-      .from('invoices')
-      .select('id', { count: 'exact', head: true })
-    const invoiceNo = `JB/${year}/${String((count ?? 0) + 1001).padStart(4, '0')}`
+    // Next invoice number: one more than the highest in the whole company. It is
+    // not derived from what this user can see — a salesperson only sees their own
+    // invoices, which used to produce numbers that were already taken.
+    const year = todayIST().slice(0, 4)
+    let sequence = await nextCompanyInvoiceSequence()
+    if (sequence === null) {
+      const { data: visible } = await supabase
+        .from('invoices')
+        .select('invoice_no')
+        .order('created_at', { ascending: false })
+        .limit(500)
+      sequence = nextInvoiceSequence(((visible ?? []) as { invoice_no: string | null }[]).map((row) => row.invoice_no))
+    }
+    let invoiceNo = formatInvoiceNo(year, sequence)
 
     // Ensure customer exists
     let customerId = quotation.customer_id
@@ -647,25 +658,38 @@ export async function convertToInvoice(
       }
     }
 
-    // Create invoice
-    const { data: invoice, error: invError } = await supabase
-      .from('invoices')
-      .insert({
-        invoice_no: invoiceNo,
-        quotation_id: quotationId,
-        customer_id: customerId,
-        lead_id: quotation.lead_id ?? null,
-        subtotal: quotation.subtotal,
-        discount_total: quotation.discount_total,
-        gst_total: quotation.gst_total,
-        grand_total: quotation.grand_total,
-        payment_status: 'Pending',
-        salesperson_id: quotation.created_by,
-      })
-      .select()
-      .single()
+    // Create invoice. If two people convert at the same moment and pick the same
+    // number, the database rejects the second one (unique invoice_no); take the
+    // next number and try again instead of showing that error.
+    let invoice: any = null
+    let invError: { code?: string; message: string } | null = null
+    for (let attempt = 0; attempt < 25; attempt++) {
+      invoiceNo = formatInvoiceNo(year, sequence + attempt)
+      const result = await supabase
+        .from('invoices')
+        .insert({
+          invoice_no: invoiceNo,
+          quotation_id: quotationId,
+          customer_id: customerId,
+          lead_id: quotation.lead_id ?? null,
+          subtotal: quotation.subtotal,
+          discount_total: quotation.discount_total,
+          gst_total: quotation.gst_total,
+          grand_total: quotation.grand_total,
+          payment_status: 'Pending',
+          salesperson_id: quotation.created_by,
+        })
+        .select()
+        .single()
+      invoice = result.data
+      invError = result.error
+      const duplicateNumber = invError?.code === '23505' && /invoice_no/i.test(invError.message)
+      if (!duplicateNumber) break
+    }
 
-    if (invError) return { data: null, error: invError.message }
+    if (invError || !invoice) {
+      return { data: null, error: invError?.message ?? 'Could not create the invoice. Please try again.' }
+    }
 
     // Copy items to invoice_items
     const items = (quotation.items as any[]) ?? []
