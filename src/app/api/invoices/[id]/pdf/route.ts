@@ -375,7 +375,7 @@ export async function GET(
             <option value="Paid" ${invoice.payment_status === 'Paid' ? 'selected' : ''}>Paid</option>
           </select>
           <button onclick="updatePayment()" id="updatePaymentBtn"
-            style="padding:6px 14px;background:#1D4ED8;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer">
+            style="padding:6px 14px;background:#9c4a1a;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer">
             Update
           </button>
           <span id="paymentMsg" style="font-size:12px;color:#059669;display:none">✓ Saved</span>

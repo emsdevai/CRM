@@ -85,7 +85,7 @@ export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
       <aside
         className={cn(
           'fixed inset-y-0 left-0 z-50 flex w-64 flex-col',
-          'bg-gradient-to-b from-[#1a1f35] to-[#0f1225]',
+          'bg-gradient-to-b from-[#3a1d0f] to-[#1f0f07]',
           'transition-transform duration-300 ease-in-out',
           // Desktop: always visible, not fixed
           'lg:static lg:z-auto lg:translate-x-0',
@@ -98,11 +98,11 @@ export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
         <div className="flex items-center justify-between px-5 py-[18px] border-b border-white/10 flex-shrink-0">
           <div className="flex items-center gap-3 min-w-0">
             {/* Logo oval */}
-            <div className="flex-shrink-0 w-12 h-7 rounded-sm overflow-hidden bg-white">
+            <div className="flex-shrink-0 w-[60px] h-10 rounded-md overflow-hidden bg-white px-1 py-0.5">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
-                src="/jangid-logo.svg"
-                alt="Jangid Brothers"
+                src="/brand/jangid-logo.png"
+                alt="Jangid — since 1965"
                 className="w-full h-full object-contain"
               />
             </div>
@@ -110,8 +110,8 @@ export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
               <p className="text-white font-bold text-sm leading-tight truncate">
                 Jangid Brothers
               </p>
-              <p className="text-slate-400 text-xs leading-tight mt-0.5">
-                CRM Suite
+              <p className="text-gold-300/90 text-[11px] leading-tight mt-0.5 truncate">
+                Since 1965 · CRM
               </p>
             </div>
           </div>
@@ -124,7 +124,7 @@ export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
               'lg:hidden flex-shrink-0 p-1.5 rounded-lg',
               'text-slate-400 hover:text-white hover:bg-white/10',
               'transition-colors focus-visible:outline-none',
-              'focus-visible:ring-2 focus-visible:ring-blue-400',
+              'focus-visible:ring-2 focus-visible:ring-gold-300',
             )}
             aria-label="Close navigation"
           >
@@ -154,17 +154,17 @@ export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
                 className={cn(
                   'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium',
                   'transition-colors focus-visible:outline-none',
-                  'focus-visible:ring-2 focus-visible:ring-blue-400',
+                  'focus-visible:ring-2 focus-visible:ring-gold-300',
                   isActive
-                    ? 'bg-white/10 text-white'
-                    : 'text-slate-400 hover:text-white hover:bg-white/8',
+                    ? 'bg-white/12 text-white'
+                    : 'text-orange-100/60 hover:text-white hover:bg-white/8',
                 )}
               >
                 <Icon
                   size={16}
                   className={cn(
                     'flex-shrink-0',
-                    isActive ? 'text-blue-400' : 'text-slate-500',
+                    isActive ? 'text-gold-300' : 'text-orange-100/40',
                   )}
                   aria-hidden="true"
                 />
@@ -208,7 +208,7 @@ export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
                 'text-sm font-medium text-slate-400',
                 'hover:text-white hover:bg-white/8',
                 'transition-colors focus-visible:outline-none',
-                'focus-visible:ring-2 focus-visible:ring-blue-400',
+                'focus-visible:ring-2 focus-visible:ring-gold-300',
               )}
             >
               <LogOut size={16} className="flex-shrink-0" aria-hidden="true" />

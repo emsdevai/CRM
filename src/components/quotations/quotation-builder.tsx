@@ -363,7 +363,7 @@ function ProductPickerDialog({
                 type="search"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Search by name, SKU, or barcode…"
+                placeholder="Search by name or SKU…"
                 className={cn(
                   'w-full pl-9 pr-3 py-2.5 text-base sm:text-sm rounded-lg',
                   'bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700',
@@ -953,7 +953,7 @@ export default function QuotationBuilder({
           setScannerOpen(false)
           const { data, error } = await getProductByBarcode(decodedText.trim())
           if (error || !data) {
-            toast.error(error ?? 'Product not found for this barcode')
+            toast.error(error ?? 'Product not found for this QR code')
           } else {
             addProductItem(data)
             toast.success(`Added: ${data.name}`)

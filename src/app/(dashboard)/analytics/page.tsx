@@ -34,7 +34,7 @@ const CATEGORY_COLORS: Record<string, string> = {
 }
 
 const SOURCE_COLORS = [
-  '#1D4ED8', '#0ea5e9', '#f59e0b', '#8b5cf6',
+  '#9c4a1a', '#0ea5e9', '#f59e0b', '#8b5cf6',
   '#06b6d4', '#ec4899', '#f97316', '#a1a1aa',
 ]
 

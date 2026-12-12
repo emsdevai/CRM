@@ -14,19 +14,19 @@
   --card-foreground: #18181b;
   --popover: #ffffff;
   --popover-foreground: #18181b;
-  --primary: #1D4ED8;
+  --primary: #9c4a1a;
   --primary-foreground: #ffffff;
   --secondary: #f4f4f5;
   --secondary-foreground: #18181b;
   --muted: #f4f4f5;
   --muted-foreground: #71717a;
-  --accent: #eff6ff;
-  --accent-foreground: #1e3a8a;
+  --accent: #fdf6ef;
+  --accent-foreground: #653117;
   --destructive: #dc2626;
   --destructive-foreground: #ffffff;
   --border: #e4e4e7;
   --input: #e4e4e7;
-  --ring: #1D4ED8;
+  --ring: #9c4a1a;
   --radius: 0.5rem;
 }
 
@@ -59,18 +59,47 @@
    Tailwind v4 Custom Theme Tokens
    ============================================================ */
 @theme {
-  /* Primary color scale — royal blue */
-  --color-primary-50:  oklch(97.0% 0.014 254.604);
-  --color-primary-100: oklch(93.2% 0.032 254.585);
-  --color-primary-200: oklch(86.9% 0.065 254.624);
-  --color-primary-300: oklch(78.8% 0.115 252.767);
-  --color-primary-400: oklch(70.7% 0.165 254.624);
-  --color-primary-500: oklch(62.3% 0.214 259.815);
-  --color-primary-600: oklch(54.6% 0.245 262.881);
-  --color-primary-700: oklch(48.8% 0.243 264.376);
-  --color-primary-800: oklch(42.4% 0.199 265.638);
-  --color-primary-900: oklch(37.9% 0.146 265.522);
-  --color-primary-950: oklch(28.2% 0.091 267.935);
+  /* Brand colours — Jangid rust brown (the brown of the logo and the printed
+     quotation), with peach tints at the light end. */
+  --color-primary-50: #fdf6ef;
+  --color-primary-100: #fbead9;
+  --color-primary-200: #f5d3b3;
+  --color-primary-300: #ecb586;
+  --color-primary-400: #dc8f55;
+  --color-primary-500: #c66f31;
+  --color-primary-600: #ad5a22;
+  --color-primary-700: #9c4a1a;
+  --color-primary-800: #7d3b17;
+  --color-primary-900: #653117;
+  --color-primary-950: #391809;
+
+  /* The app's screens were written with Tailwind's `blue` for every primary
+     button, link and focus ring. Pointing `blue` at the brand scale re-themes all
+     of them in one place. Where a real blue is meant (status badges), `sky` is used. */
+  --color-blue-50: #fdf6ef;
+  --color-blue-100: #fbead9;
+  --color-blue-200: #f5d3b3;
+  --color-blue-300: #ecb586;
+  --color-blue-400: #dc8f55;
+  --color-blue-500: #c66f31;
+  --color-blue-600: #ad5a22;
+  --color-blue-700: #9c4a1a;
+  --color-blue-800: #7d3b17;
+  --color-blue-900: #653117;
+  --color-blue-950: #391809;
+
+  /* Dark gold accent */
+  --color-gold-50: #fbf7ea;
+  --color-gold-100: #f5ebc8;
+  --color-gold-200: #ecd791;
+  --color-gold-300: #e0bf5c;
+  --color-gold-400: #d1a437;
+  --color-gold-500: #b88a25;
+  --color-gold-600: #9a6f1c;
+  --color-gold-700: #7b5619;
+  --color-gold-800: #66471b;
+  --color-gold-900: #573c1c;
+  --color-gold-950: #32200c;
 
   /* Font family */
   --font-sans: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto,

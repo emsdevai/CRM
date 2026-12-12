@@ -4,7 +4,7 @@ import { useState, useTransition } from 'react'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
-import { Eye, EyeOff, Loader2, Sofa } from 'lucide-react'
+import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { login } from './action'
 import { cn } from '@/lib/utils'
 
@@ -80,14 +80,15 @@ export default function LoginPage() {
         {/* Logo / brand */}
         <div className="relative z-10">
           <div className="flex items-center gap-3 mb-8">
-            <div className="w-12 h-12 bg-white/15 rounded-xl flex items-center justify-center">
-              <Sofa className="w-7 h-7 text-white" />
+            <div className="h-14 w-[84px] bg-white rounded-xl px-2 py-1 flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/jangid-logo.png" alt="Jangid — since 1965" className="h-full w-full object-contain" />
             </div>
             <div>
               <p className="text-white font-semibold text-lg leading-tight">
-                Jangid Brothers
+                Jangid Brothers Pvt. Ltd.
               </p>
-              <p className="text-blue-300 text-sm">CRM Suite</p>
+              <p className="text-gold-300 text-sm">A Symbol of Quality Furniture · Since 1965</p>
             </div>
           </div>
         </div>
@@ -134,14 +135,15 @@ export default function LoginPage() {
         <div className="w-full max-w-md">
           {/* Mobile logo */}
           <div className="flex items-center gap-3 mb-8 lg:hidden">
-            <div className="w-10 h-10 bg-blue-700 rounded-xl flex items-center justify-center">
-              <Sofa className="w-5 h-5 text-white" />
+            <div className="h-11 w-[66px] bg-white border border-zinc-200 rounded-lg px-1.5 py-1 flex items-center justify-center">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src="/brand/jangid-logo.png" alt="Jangid — since 1965" className="h-full w-full object-contain" />
             </div>
             <div>
               <p className="font-semibold text-zinc-900 text-base leading-tight">
                 Jangid Brothers CRM
               </p>
-              <p className="text-zinc-500 text-xs">Furniture Retail Management</p>
+              <p className="text-zinc-500 text-xs">A Symbol of Quality Furniture · Since 1965</p>
             </div>
           </div>
 

@@ -11,7 +11,7 @@ import {
   CameraOff,
   Search,
   Tag,
-  Barcode,
+  QrCode,
   Loader2,
   FileText,
   AlertCircle,
@@ -635,7 +635,7 @@ export default function ScanPage() {
                 : 'text-zinc-500 hover:text-zinc-700',
             )}
           >
-            <Barcode className="w-4 h-4" />
+            <QrCode className="w-4 h-4" />
             Scan Product
           </button>
           <button
@@ -745,13 +745,13 @@ export default function ScanPage() {
               {/* Manual search */}
               <div className="bg-white rounded-xl border border-zinc-200 p-5">
                 <p className="text-sm font-medium text-zinc-700 mb-3 flex items-center gap-1.5">
-                  <Barcode className="w-4 h-4 text-zinc-400" />
+                  <QrCode className="w-4 h-4 text-zinc-400" />
                   Or enter SKU manually
                 </p>
                 <form onSubmit={handleManualSearch} className="flex gap-2">
                   <input
                     type="text"
-                    placeholder="e.g. JB-SF-001 or 1234567890123"
+                    placeholder="e.g. JB-SF-001"
                     value={manualCode}
                     onChange={(e) => setManualCode(e.target.value)}
                     className="flex-1 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 placeholder-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-700 focus:border-blue-700"

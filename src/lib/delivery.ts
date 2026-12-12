@@ -72,7 +72,7 @@ export function dueLabel(expectedDeliveryDate: string | null, today: string): st
 export const DELIVERY_STATUS_STYLES: Record<DeliveryStatus, string> = {
   Pending: 'bg-zinc-100 text-zinc-700 ring-zinc-300/50',
   'In Production': 'bg-violet-100 text-violet-700 ring-violet-300/50',
-  'Ready to Dispatch': 'bg-blue-100 text-blue-700 ring-blue-300/50',
+  'Ready to Dispatch': 'bg-sky-100 text-sky-700 ring-sky-300/50',
   'Out for Delivery': 'bg-amber-100 text-amber-700 ring-amber-300/50',
   Delivered: 'bg-emerald-100 text-emerald-700 ring-emerald-300/50',
 }

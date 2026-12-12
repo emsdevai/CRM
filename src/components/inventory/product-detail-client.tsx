@@ -172,7 +172,7 @@ export function ProductDetailClient({
               )}
             </div>
 
-            {/* QR code / barcode — always shown; QR uses SKU, linear barcode uses barcode field if available */}
+            {/* QR code — prints as a visiting-card size card */}
             <div className="p-4 border-t border-zinc-100">
               <p className="text-xs font-semibold text-zinc-500 uppercase tracking-wide mb-3">
                 QR Code
@@ -181,7 +181,7 @@ export function ProductDetailClient({
                 value={product.barcode || product.sku}
                 sku={product.sku}
                 productName={product.name}
-                imageUrl={product.image_url}
+                productId={product.id}
                 showPrintButton
               />
             </div>

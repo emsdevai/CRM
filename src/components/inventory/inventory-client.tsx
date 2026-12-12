@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useTransition, useCallback, useEffect } from 'react'
+import { useState, useTransition, useCallback } from 'react'
 import { useRouter, useSearchParams, usePathname } from 'next/navigation'
 import * as Dialog from '@radix-ui/react-dialog'
 import {
@@ -14,14 +14,13 @@ import {
   Edit,
   Trash2,
   Eye,
-  Image as ImageIcon,
   ChevronDown,
   Loader2,
   IndianRupee,
   Download,
+  Printer,
   QrCode,
 } from 'lucide-react'
-import { QRCodeSVG } from 'qrcode.react'
 import Link from 'next/link'
 import { toast } from 'sonner'
 import { cn, formatCurrency } from '@/lib/utils'
@@ -30,6 +29,7 @@ import { createProduct, updateProduct, deleteProduct } from '@/lib/actions/inven
 import { ProductForm } from '@/components/inventory/product-form'
 import { CsvImport } from '@/components/inventory/csv-import'
 import { StockBadge } from '@/components/inventory/stock-badge'
+import { ProductThumb } from '@/components/shared/product-thumb'
 import type { Product } from '@/lib/types/database'
 import type { ProductFormValues } from '@/lib/validations'
 
@@ -57,6 +57,8 @@ interface InventoryClientProps {
     stockStatus?: string
     search?: string
   }
+  page?: number
+  pageSize?: number
 }
 
 // ---------------------------------------------------------------------------
@@ -159,6 +161,8 @@ export function InventoryClient({
   isAdminOrManager,
   canAddProduct = false,
   currentFilters,
+  page = 1,
+  pageSize = 50,
 }: InventoryClientProps) {
   const router = useRouter()
   const pathname = usePathname()
@@ -176,10 +180,6 @@ export function InventoryClient({
   // ── QR batch selection ────────────────────────────────────────────────────
   const [selectionMode, setSelectionMode] = useState(false)
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set())
-  // When non-null, hidden QRCodeSVG elements are rendered; useEffect then builds the print window
-  const [batchQrQueue, setBatchQrQueue] = useState<Product[] | null>(null)
-  const [batchDownloading, setBatchDownloading] = useState(false)
-
   function enterSelectionMode() { setSelectionMode(true) }
   function exitSelectionMode() { setSelectionMode(false); setSelectedIds(new Set()) }
 
@@ -202,119 +202,13 @@ export function InventoryClient({
   const allSelected = selectedIds.size === products.length && products.length > 0
   const someSelected = selectedIds.size > 0 && selectedIds.size < products.length
 
-  function handleBatchDownload() {
-    const selected = products.filter(p => selectedIds.has(p.id))
-    if (!selected.length) return
-    setBatchDownloading(true)
-    setBatchQrQueue(selected)
-  }
-
-  // After hidden QR SVGs are in the DOM, build the print window
-  useEffect(() => {
-    if (!batchQrQueue || batchQrQueue.length === 0) return
-
-    async function buildAndPrint() {
-      try {
-        const pages = await Promise.all(
-          batchQrQueue!.map(async (product) => {
-            const qrEl = document.getElementById(`qr-batch-${product.sku}`)
-            const qrSvg = qrEl
-              ? `<div style="display:flex;justify-content:center">${qrEl.outerHTML}</div>`
-              : ''
-
-            let imgBlock = ''
-            if (product.image_url) {
-              try {
-                const res = await fetch(product.image_url)
-                if (res.ok) {
-                  const blob = await res.blob()
-                  const dataUri = await new Promise<string>((resolve) => {
-                    const reader = new FileReader()
-                    reader.onloadend = () => resolve(reader.result as string)
-                    reader.readAsDataURL(blob)
-                  })
-                  imgBlock = `<img src="${dataUri}" alt="${product.name}"
-                    style="width:180px;height:180px;object-fit:cover;border-radius:12px;border:1px solid #e4e4e7;margin-bottom:6px" />`
-                }
-              } catch { /* skip image */ }
-            }
-
-            return `
-              <div class="page">
-                ${imgBlock}
-                <p class="product-name">${product.name}</p>
-                ${qrSvg}
-                <p class="sku">SKU: ${product.sku}</p>
-              </div>`
-          }),
-        )
-
-        const printWindow = window.open('', '_blank', 'width=600,height=800')
-        if (!printWindow) { toast.error('Pop-up blocked — please allow pop-ups and try again'); return }
-
-        printWindow.document.write(`
-          <!DOCTYPE html>
-          <html lang="en">
-            <head>
-              <meta charset="UTF-8" />
-              <title>QR Code Sheet (${batchQrQueue!.length} product${batchQrQueue!.length > 1 ? 's' : ''})</title>
-              <style>
-                * { box-sizing: border-box; margin: 0; padding: 0; }
-                body { font-family: ui-sans-serif, system-ui, sans-serif; background: #fff; }
-                .page {
-                  display: flex;
-                  flex-direction: column;
-                  align-items: center;
-                  justify-content: center;
-                  min-height: 100vh;
-                  padding: 32px;
-                  gap: 10px;
-                  page-break-after: always;
-                }
-                .page:last-child { page-break-after: auto; }
-                .product-name {
-                  font-size: 16px;
-                  font-weight: 700;
-                  color: #18181b;
-                  text-align: center;
-                  max-width: 300px;
-                }
-                .sku {
-                  font-size: 13px;
-                  color: #71717a;
-                  font-family: monospace;
-                  letter-spacing: 0.05em;
-                }
-                svg { display: block; max-width: 100%; }
-                * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-                @media print {
-                  @page { margin: 0.5cm; size: A4 portrait; }
-                  .page { min-height: 100vh; }
-                }
-              </style>
-            </head>
-            <body>
-              ${pages.join('')}
-            </body>
-          </html>
-        `)
-        printWindow.document.close()
-        printWindow.focus()
-        setTimeout(() => {
-          printWindow.print()
-          printWindow.close()
-        }, 600)
-      } finally {
-        setBatchQrQueue(null)
-        setBatchDownloading(false)
-        setSelectionMode(false)
-        setSelectedIds(new Set())
-      }
-    }
-
-    buildAndPrint()
-  // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [batchQrQueue])
+  // The cards are a page of their own (/inventory/qr-cards): visiting-card size,
+  // eight to an A4 sheet. Opening it from a plain link works on phones too, where
+  // a window opened from code after a delay is blocked.
+  const qrCardsHref = `/inventory/qr-cards?ids=${products
+    .filter((p) => selectedIds.has(p.id))
+    .map((p) => p.id)
+    .join(',')}`
 
   // ── URL filter helpers ────────────────────────────────────────────────────
   function updateFilter(key: string, value: string) {
@@ -330,6 +224,24 @@ export function InventoryClient({
       params.delete(key)
     }
 
+    startTransition(() => {
+      router.push(`${pathname}?${params.toString()}`)
+    })
+  }
+
+  // ── Pages ────────────────────────────────────────────────────────────────
+  const lastPage = Math.max(1, Math.ceil(count / pageSize))
+  const firstShown = count === 0 ? 0 : (page - 1) * pageSize + 1
+  const lastShown = Math.min(count, (page - 1) * pageSize + products.length)
+
+  function goToPage(next: number) {
+    const params = new URLSearchParams()
+    if (currentFilters.category) params.set('category', currentFilters.category)
+    if (currentFilters.type) params.set('type', currentFilters.type)
+    if (currentFilters.stockStatus) params.set('stockStatus', currentFilters.stockStatus)
+    if (currentFilters.search) params.set('search', currentFilters.search)
+    if (next > 1) params.set('page', String(next))
+    setSelectedIds(new Set())
     startTransition(() => {
       router.push(`${pathname}?${params.toString()}`)
     })
@@ -677,29 +589,76 @@ export function InventoryClient({
         />
       )}
 
+      {/* ── Pages ─────────────────────────────────────────────────────────── */}
+      {count > 0 && lastPage > 1 && (
+        <div className={cn('flex flex-wrap items-center justify-between gap-3', selectionMode && 'pb-20')}>
+          <p className="text-sm text-zinc-500">
+            Showing {firstShown.toLocaleString()}–{lastShown.toLocaleString()} of {count.toLocaleString()} products
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={() => goToPage(page - 1)}
+              disabled={page <= 1 || isPending}
+              className="px-3 py-2 rounded-lg text-sm font-medium border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Previous
+            </button>
+            <span className="text-sm text-zinc-600 tabular-nums">
+              Page {page} of {lastPage}
+            </span>
+            <button
+              type="button"
+              onClick={() => goToPage(page + 1)}
+              disabled={page >= lastPage || isPending}
+              className="px-3 py-2 rounded-lg text-sm font-medium border border-zinc-200 bg-white text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            >
+              Next
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── Floating QR batch action bar — shown in selection mode ─────────── */}
       {selectionMode && (
         <div className="fixed bottom-6 left-1/2 -translate-x-1/2 z-40 flex items-center gap-2 bg-zinc-900 text-white rounded-2xl px-4 py-3 shadow-2xl border border-zinc-700 animate-in slide-in-from-bottom-2 duration-200 whitespace-nowrap">
           <QrCode className="w-4 h-4 text-zinc-400 flex-shrink-0" />
           {selectedIds.size === 0 ? (
-            <span className="text-sm text-zinc-400 pr-1">Select products to download QR</span>
+            <span className="text-sm text-zinc-400 pr-1">Tick the products to print QR cards for</span>
           ) : (
             <span className="text-sm font-medium pr-1">
-              {selectedIds.size} product{selectedIds.size > 1 ? 's' : ''} selected
+              {selectedIds.size} product{selectedIds.size > 1 ? 's' : ''} · {Math.ceil(selectedIds.size / 8)} sheet{selectedIds.size > 8 ? 's' : ''}
             </span>
           )}
           <div className="w-px h-5 bg-zinc-700 mx-1" />
-          <button
-            type="button"
-            onClick={handleBatchDownload}
-            disabled={batchDownloading || selectedIds.size === 0}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 hover:bg-blue-500 transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
-          >
-            {batchDownloading
-              ? <Loader2 className="w-3.5 h-3.5 animate-spin" />
-              : <Download className="w-3.5 h-3.5" />}
-            {batchDownloading ? 'Preparing…' : 'Download QR Sheet'}
-          </button>
+          {selectedIds.size === 0 ? (
+            <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 opacity-40 cursor-not-allowed">
+              <Printer className="w-3.5 h-3.5" />
+              Print QR Sheet
+            </span>
+          ) : (
+            <>
+              <a
+                href={`${qrCardsHref}&print=1`}
+                target="_blank"
+                rel="noopener"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-blue-600 hover:bg-blue-500 transition-colors"
+              >
+                <Printer className="w-3.5 h-3.5" />
+                Print QR Sheet
+              </a>
+              <a
+                href={qrCardsHref}
+                target="_blank"
+                rel="noopener"
+                title="Opens the sheet; use Print / Save as PDF there to download it"
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-sm font-medium bg-zinc-700 hover:bg-zinc-600 transition-colors"
+              >
+                <Download className="w-3.5 h-3.5" />
+                Download
+              </a>
+            </>
+          )}
           <button
             type="button"
             onClick={exitSelectionMode}
@@ -708,24 +667,6 @@ export function InventoryClient({
           >
             <X className="w-4 h-4" />
           </button>
-        </div>
-      )}
-
-      {/* ── Hidden QR SVGs for batch print (rendered just before useEffect fires) */}
-      {batchQrQueue && (
-        <div className="sr-only" aria-hidden="true">
-          {batchQrQueue.map((p) => (
-            <QRCodeSVG
-              key={p.id}
-              id={`qr-batch-${p.sku}`}
-              value={(p as any).barcode || p.sku}
-              size={200}
-              level="M"
-              includeMargin={false}
-              bgColor="#ffffff"
-              fgColor="#18181b"
-            />
-          ))}
         </div>
       )}
 
@@ -844,6 +785,7 @@ function TableView({
   allSelected: boolean
   someSelected: boolean
 }) {
+  const router = useRouter()
   return (
     <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
       <div className="overflow-x-auto">
@@ -902,9 +844,16 @@ function TableView({
             {products.map((product) => (
               <tr
                 key={product.id}
+                // The whole row opens the product (or ticks it while choosing QR cards);
+                // links, buttons and checkboxes inside it keep their own behaviour.
+                onClick={(event) => {
+                  if ((event.target as HTMLElement).closest('a, button, input, label')) return
+                  if (selectionMode) onToggleOne(product.id)
+                  else router.push(`/inventory/${product.id}`)
+                }}
                 className={cn(
-                  'hover:bg-zinc-50/60 transition-colors',
-                  selectionMode && selectedIds.has(product.id) && 'bg-blue-50/40',
+                  'hover:bg-blue-50/40 transition-colors cursor-pointer',
+                  selectionMode && selectedIds.has(product.id) && 'bg-blue-50/60',
                 )}
               >
                 {/* Row checkbox — only in selection mode */}
@@ -921,18 +870,14 @@ function TableView({
                 {/* Image + Name */}
                 <td className="px-4 py-3">
                   <div className="flex items-center gap-3">
-                    <div className="w-10 h-10 rounded-lg overflow-hidden bg-zinc-100 flex-shrink-0 flex items-center justify-center border border-zinc-200">
-                      {product.image_url ? (
-                        // eslint-disable-next-line @next/next/no-img-element
-                        <img
-                          src={product.image_url}
-                          alt={product.name}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <ImageIcon className="w-4 h-4 text-zinc-300" />
-                      )}
-                    </div>
+                    <Link href={`/inventory/${product.id}`} className="flex-shrink-0" tabIndex={-1} aria-hidden="true">
+                      <ProductThumb
+                        url={product.image_url}
+                        alt=""
+                        hoverPreview
+                        className="w-10 h-10 rounded-lg overflow-hidden border border-zinc-200"
+                      />
+                    </Link>
                     <div className="min-w-0">
                       <Link
                         href={`/inventory/${product.id}`}
@@ -1067,18 +1012,16 @@ function GridView({
         >
           {/* Image */}
           <div className="aspect-square bg-zinc-100 relative overflow-hidden">
-            {product.image_url ? (
-              // eslint-disable-next-line @next/next/no-img-element
-              <img
-                src={product.image_url}
+            <Link href={`/inventory/${product.id}`} className="absolute inset-0" tabIndex={-1} aria-label={product.name}>
+              <ProductThumb
+                url={product.image_url}
                 alt={product.name}
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
+                width={384}
+                className="w-full h-full"
+                iconClassName="w-12 h-12"
+                imageClassName="group-hover:scale-105 transition-transform duration-300"
               />
-            ) : (
-              <div className="w-full h-full flex items-center justify-center">
-                <ImageIcon className="w-12 h-12 text-zinc-300" />
-              </div>
-            )}
+            </Link>
 
             {/* Select checkbox — top-left, only in selection mode */}
             {selectionMode && (

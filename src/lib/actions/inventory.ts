@@ -64,24 +64,38 @@ export async function getProducts(filters: {
       return { data: [], count: 0, stats: emptyStats, error: 'Not authenticated' }
     }
 
-    // ── Fetch ALL products for stats (no pagination, minimal columns) ──────
-    let allQuery = supabase.from('products').select('id, stock, reorder_level, price')
+    // ── Every matching product, a few columns only: for the totals at the top,
+    //    the stock filter, and to know which products belong on this page ───────
+    type Slim = Pick<Product, 'id' | 'stock' | 'reorder_level' | 'price'>
+    const all: Slim[] = []
+    const CHUNK = 1000 // the API returns at most 1,000 rows per request
+    for (let offset = 0; offset < 20 * CHUNK; offset += CHUNK) {
+      let allQuery = supabase
+        .from('products')
+        .select('id, stock, reorder_level, price')
+        .order('created_at', { ascending: false })
+        .order('id', { ascending: true })
+        .range(offset, offset + CHUNK - 1)
 
-    if (filters.category && filters.category !== 'all') {
-      allQuery = allQuery.eq('category', filters.category)
-    }
-    if (filters.type && filters.type !== 'all') {
-      allQuery = allQuery.eq('type', filters.type)
-    }
-    if (filters.search) {
-      allQuery = allQuery.or(
-        `name.ilike.%${filters.search}%,sku.ilike.%${filters.search}%`,
-      )
-    }
+      if (filters.category && filters.category !== 'all') {
+        allQuery = allQuery.eq('category', filters.category)
+      }
+      if (filters.type && filters.type !== 'all') {
+        allQuery = allQuery.eq('type', filters.type)
+      }
+      if (filters.search) {
+        allQuery = allQuery.or(
+          `name.ilike.%${filters.search}%,sku.ilike.%${filters.search}%`,
+        )
+      }
 
-    const { data: allRaw } = await allQuery
-
-    const all = (allRaw ?? []) as Pick<Product, 'id' | 'stock' | 'reorder_level' | 'price'>[]
+      const { data: chunk, error: chunkError } = await allQuery
+      if (chunkError) {
+        return { data: [], count: 0, stats: emptyStats, error: chunkError.message }
+      }
+      all.push(...((chunk ?? []) as Slim[]))
+      if (!chunk || chunk.length < CHUNK) break
+    }
 
     let filtered = all
     if (filters.stockStatus === 'out') {
@@ -102,23 +116,25 @@ export async function getProducts(filters: {
     }
 
     // ── Paginated list of full product rows ───────────────────────────────
-    const page = filters.page ?? 1
-    const pageSize = filters.pageSize ?? 50
+    const pageSize = Math.min(200, Math.max(1, Math.floor(filters.pageSize ?? 50)))
+    const lastPage = Math.max(1, Math.ceil(filtered.length / pageSize))
+    const page = Math.min(lastPage, Math.max(1, Math.floor(filters.page ?? 1)))
     const from = (page - 1) * pageSize
-    const to = from + pageSize - 1
 
-    const filteredIds = filtered.map((p) => p.id)
+    // Only this page's ids go into the request. (Sending every id made the
+    // request grow with the catalogue until it could no longer be sent.)
+    const pageIds = filtered.slice(from, from + pageSize).map((p) => p.id)
 
-    if (filteredIds.length === 0) {
+    if (pageIds.length === 0) {
       return { data: [], count: 0, stats, error: null }
     }
 
     const { data, error } = await supabase
       .from('products')
       .select('*')
-      .in('id', filteredIds)
+      .in('id', pageIds)
       .order('created_at', { ascending: false })
-      .range(from, to)
+      .order('id', { ascending: true })
 
     if (error) {
       return { data: [], count: filtered.length, stats, error: error.message }

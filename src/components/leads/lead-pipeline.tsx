@@ -9,7 +9,7 @@ import type { LeadWithAssignee } from '@/lib/types/database'
 // ── Stage column color accents ─────────────────────────────────────────────
 const STAGE_ACCENT: Record<string, { header: string; badge: string }> = {
   New:             { header: 'border-t-slate-400',   badge: 'bg-slate-100 text-slate-700' },
-  Contacted:       { header: 'border-t-blue-400',    badge: 'bg-blue-100 text-blue-700' },
+  Contacted:       { header: 'border-t-sky-400',     badge: 'bg-sky-100 text-sky-700' },
   Qualified:       { header: 'border-t-violet-400',  badge: 'bg-violet-100 text-violet-700' },
   'Quotation Sent':{ header: 'border-t-amber-400',   badge: 'bg-amber-100 text-amber-700' },
   Negotiation:     { header: 'border-t-orange-400',  badge: 'bg-orange-100 text-orange-700' },
