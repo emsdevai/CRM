@@ -47,6 +47,19 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Truck,
 }
 
+// The menu reads as four runs — overview, selling, stock, running the business —
+// separated by a hairline. A page that is in none of them joins the last run.
+const NAV_GROUPS: string[][] = [
+  ['/dashboard'],
+  ['/leads', '/customers', '/quotations', '/invoices', '/deliveries'],
+  ['/inventory', '/catalog', '/scan'],
+]
+
+function groupOf(href: string): number {
+  const index = NAV_GROUPS.findIndex((group) => group.includes(href))
+  return index === -1 ? NAV_GROUPS.length : index
+}
+
 // ---------------------------------------------------------------------------
 // Props
 // ---------------------------------------------------------------------------
@@ -75,120 +88,123 @@ export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
       {/* Mobile backdrop */}
       {isOpen && (
         <div
-          className="fixed inset-0 z-40 bg-black/60 lg:hidden"
+          className="fixed inset-0 z-40 bg-[#1d0d06]/60 backdrop-blur-sm lg:hidden"
           aria-hidden="true"
           onClick={onClose}
         />
       )}
 
-      {/* Sidebar panel */}
+      {/* Sidebar panel: a slab of dark polished wood, floating on the canvas on a desktop. */}
       <aside
         className={cn(
-          'fixed inset-y-0 left-0 z-50 flex w-64 flex-col',
-          'bg-gradient-to-b from-[#3a1d0f] to-[#1f0f07]',
-          'transition-transform duration-300 ease-in-out',
-          // Desktop: always visible, not fixed
-          'lg:static lg:z-auto lg:translate-x-0',
-          // Mobile: slide in/out
+          'walnut fixed inset-y-0 left-0 z-50 flex w-[17rem] flex-col',
+          'shadow-[var(--shadow-float)]',
+          'transition-transform duration-300 ease-out',
+          'lg:relative lg:z-auto lg:m-3 lg:mr-0 lg:w-64 lg:translate-x-0 lg:rounded-3xl',
           isOpen ? 'translate-x-0' : '-translate-x-full',
         )}
         aria-label="Sidebar navigation"
       >
-        {/* ── Brand header ───────────────────────────────────────────── */}
-        <div className="flex items-center justify-between px-5 py-[18px] border-b border-white/10 flex-shrink-0">
-          <div className="flex items-center gap-3 min-w-0">
-            {/* Logo oval */}
-            <div className="flex-shrink-0 w-[60px] h-10 rounded-md overflow-hidden bg-white px-1 py-0.5">
+        {/* ── Brand ──────────────────────────────────────────────────── */}
+        <div className="flex flex-shrink-0 items-center justify-between px-4 pb-4 pt-5">
+          <Link href="/dashboard" onClick={onClose} className="flex min-w-0 items-center gap-3 rounded-xl focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-300">
+            <div className="h-11 w-[66px] flex-shrink-0 overflow-hidden rounded-xl bg-white px-1.5 py-1 shadow-[0_6px_16px_-6px_rgb(0_0_0/0.6)]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img
                 src="/brand/jangid-logo.png"
                 alt="Jangid — since 1965"
-                className="w-full h-full object-contain"
+                className="h-full w-full object-contain"
               />
             </div>
             <div className="min-w-0">
-              <p className="text-white font-bold text-sm leading-tight truncate">
+              <p className="truncate font-display text-[15px] font-semibold leading-tight tracking-tight text-white">
                 Jangid Brothers
               </p>
-              <p className="text-gold-300/90 text-[11px] leading-tight mt-0.5 truncate">
-                Since 1965 · CRM
+              <p className="brass-text mt-0.5 truncate text-[11px] font-medium leading-tight">
+                Furniture since 1965
               </p>
             </div>
-          </div>
+          </Link>
 
           {/* Close button — mobile only */}
           <button
             type="button"
             onClick={onClose}
             className={cn(
-              'lg:hidden flex-shrink-0 p-1.5 rounded-lg',
-              'text-slate-400 hover:text-white hover:bg-white/10',
+              'flex-shrink-0 rounded-lg p-1.5 lg:hidden',
+              'text-white/50 hover:bg-white/10 hover:text-white',
               'transition-colors focus-visible:outline-none',
               'focus-visible:ring-2 focus-visible:ring-gold-300',
             )}
             aria-label="Close navigation"
           >
-            <X className="w-4 h-4" />
+            <X className="h-4 w-4" />
           </button>
         </div>
 
         {/* ── Navigation ─────────────────────────────────────────────── */}
-        <nav
-          className="flex-1 overflow-y-auto px-3 py-4 space-y-0.5"
-          aria-label="Main"
-        >
-          {filteredNavItems.map((item) => {
+        <nav className="flex-1 overflow-y-auto px-3 pb-3 [scrollbar-color:rgb(255_255_255/0.18)_transparent]" aria-label="Main">
+          {filteredNavItems.map((item, index) => {
             const Icon = ICON_MAP[item.icon] ?? LayoutDashboard
             // Dashboard is an exact match; everything else is prefix
             const isActive =
               item.href === '/dashboard'
                 ? pathname === '/dashboard'
                 : pathname.startsWith(item.href)
+            const startsGroup =
+              index > 0 && groupOf(item.href) !== groupOf(filteredNavItems[index - 1].href)
 
             return (
-              <Link
-                key={item.href}
-                href={item.href}
-                onClick={onClose}
-                aria-current={isActive ? 'page' : undefined}
-                className={cn(
-                  'flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm font-medium',
-                  'transition-colors focus-visible:outline-none',
-                  'focus-visible:ring-2 focus-visible:ring-gold-300',
-                  isActive
-                    ? 'bg-white/12 text-white'
-                    : 'text-orange-100/60 hover:text-white hover:bg-white/8',
-                )}
-              >
-                <Icon
-                  size={16}
+              <div key={item.href}>
+                {startsGroup && <div className="mx-3 my-2 h-px bg-white/10" aria-hidden="true" />}
+                <Link
+                  href={item.href}
+                  onClick={onClose}
+                  aria-current={isActive ? 'page' : undefined}
                   className={cn(
-                    'flex-shrink-0',
-                    isActive ? 'text-gold-300' : 'text-orange-100/40',
+                    'group relative my-0.5 flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium',
+                    'transition-colors focus-visible:outline-none',
+                    'focus-visible:ring-2 focus-visible:ring-gold-300',
+                    isActive
+                      ? 'bg-gradient-to-r from-white/[0.16] to-white/[0.05] text-white shadow-[inset_0_1px_0_rgb(255_255_255/0.14),0_8px_20px_-12px_rgb(0_0_0/0.7)]'
+                      : 'text-orange-50/60 hover:bg-white/[0.07] hover:text-white',
                   )}
-                  aria-hidden="true"
-                />
-                {item.label}
-              </Link>
+                >
+                  {/* The brass inlay that marks the open page. */}
+                  {isActive && (
+                    <span
+                      className="absolute left-0 top-1/2 h-5 w-[3px] -translate-y-1/2 rounded-full bg-gold-300 shadow-[0_0_12px_rgb(224_191_92/0.9)]"
+                      aria-hidden="true"
+                    />
+                  )}
+                  <Icon
+                    size={17}
+                    strokeWidth={isActive ? 2.2 : 1.8}
+                    className={cn(
+                      'flex-shrink-0 transition-colors',
+                      isActive ? 'text-gold-300' : 'text-orange-100/40 group-hover:text-orange-50/80',
+                    )}
+                    aria-hidden="true"
+                  />
+                  {item.label}
+                </Link>
+              </div>
             )
           })}
         </nav>
 
-        {/* ── User section ───────────────────────────────────────────── */}
-        <div className="border-t border-white/10 px-3 py-4 flex-shrink-0">
-          {/* Avatar + name + role */}
-          <div className="flex items-center gap-3 px-2 mb-3">
+        {/* ── Who is signed in ───────────────────────────────────────── */}
+        <div className="flex-shrink-0 p-3">
+          <div className="flex items-center gap-3 rounded-2xl border border-white/10 bg-white/[0.06] p-2.5 shadow-[inset_0_1px_0_rgb(255_255_255/0.08)]">
             <div
-              className="w-9 h-9 rounded-full bg-white/15 flex items-center justify-center flex-shrink-0"
+              className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-gold-200 to-gold-500 text-[13px] font-bold leading-none text-[#2c160b] shadow-[0_4px_12px_-4px_rgb(224_191_92/0.8)]"
               aria-hidden="true"
             >
-              <span className="text-white text-sm font-semibold leading-none">
-                {userInitials}
-              </span>
+              {userInitials}
             </div>
 
             <div className="min-w-0 flex-1">
-              <p className="text-white text-sm font-medium leading-tight truncate">
+              <p className="truncate text-sm font-medium leading-tight text-white">
                 {profile?.name ?? 'Unknown User'}
               </p>
               {profile?.role && (
@@ -197,24 +213,23 @@ export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
                 </div>
               )}
             </div>
-          </div>
 
-          {/* Sign out */}
-          <form action={logout}>
-            <button
-              type="submit"
-              className={cn(
-                'w-full flex items-center gap-3 px-3 py-2 rounded-lg',
-                'text-sm font-medium text-slate-400',
-                'hover:text-white hover:bg-white/8',
-                'transition-colors focus-visible:outline-none',
-                'focus-visible:ring-2 focus-visible:ring-gold-300',
-              )}
-            >
-              <LogOut size={16} className="flex-shrink-0" aria-hidden="true" />
-              Sign out
-            </button>
-          </form>
+            <form action={logout}>
+              <button
+                type="submit"
+                title="Sign out"
+                aria-label="Sign out"
+                className={cn(
+                  'flex h-9 w-9 items-center justify-center rounded-xl',
+                  'text-white/50 hover:bg-white/10 hover:text-white',
+                  'transition-colors focus-visible:outline-none',
+                  'focus-visible:ring-2 focus-visible:ring-gold-300',
+                )}
+              >
+                <LogOut size={16} aria-hidden="true" />
+              </button>
+            </form>
+          </div>
         </div>
       </aside>
     </>

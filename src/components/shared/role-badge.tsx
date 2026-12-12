@@ -22,7 +22,7 @@ export function RoleBadge({ role, className }: RoleBadgeProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1',
+        'inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold ring-1',
         ROLE_STYLES[role] ?? 'bg-zinc-100 text-zinc-600 ring-zinc-300/60',
         className,
       )}

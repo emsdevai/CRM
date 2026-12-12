@@ -16,7 +16,7 @@ export function DashboardShell({ profile, children }: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   return (
-    <div className="flex h-dvh overflow-hidden bg-zinc-50">
+    <div className="app-canvas flex h-dvh overflow-hidden">
       <Sidebar
         profile={profile}
         isOpen={sidebarOpen}
@@ -28,7 +28,7 @@ export function DashboardShell({ profile, children }: DashboardShellProps) {
           profile={profile}
           onMenuToggle={() => setSidebarOpen((prev) => !prev)}
         />
-        <main className="flex-1 overflow-y-auto overflow-x-hidden p-4 pb-24 sm:p-6 sm:pb-24" style={{ scrollbarGutter: 'stable' }}>{children}</main>
+        <main className="flex-1 overflow-y-auto overflow-x-hidden px-4 pb-24 pt-2 sm:px-6 sm:pb-24 sm:pt-3" style={{ scrollbarGutter: 'stable' }}>{children}</main>
       </div>
 
       <ChatWidget userName={profile.name} />

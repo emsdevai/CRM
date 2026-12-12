@@ -1,16 +1,20 @@
 import { cn } from '@/lib/utils'
 import type { LeadStage, QuotationStage, PaymentStatus } from '@/lib/types/database'
 
+// A pill with a dot of its own colour in front of the word.
+const BADGE =
+  "inline-flex items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 py-0.5 text-xs font-medium ring-1 before:h-1.5 before:w-1.5 before:flex-none before:rounded-full before:bg-current before:opacity-70 before:content-['']"
+
 // ─── Lead stage badge ──────────────────────────────────────────────────────
 
 const STAGE_STYLES: Record<LeadStage, string> = {
-  New:             'bg-slate-100  text-slate-700  ring-slate-300/50',
-  Contacted:       'bg-sky-100   text-sky-700   ring-sky-300/50',
-  Qualified:       'bg-violet-100 text-violet-700 ring-violet-300/50',
-  'Quotation Sent':'bg-amber-100  text-amber-700  ring-amber-300/50',
-  Negotiation:     'bg-orange-100 text-orange-700 ring-orange-300/50',
-  Won:             'bg-emerald-100 text-emerald-700 ring-emerald-300/50',
-  Lost:            'bg-red-100    text-red-700    ring-red-300/50',
+  New:             'bg-slate-100  text-slate-700  ring-slate-600/15',
+  Contacted:       'bg-sky-50   text-sky-700   ring-sky-600/15',
+  Qualified:       'bg-violet-50 text-violet-700 ring-violet-600/15',
+  'Quotation Sent':'bg-amber-50  text-amber-700  ring-amber-600/15',
+  Negotiation:     'bg-orange-50 text-orange-700 ring-orange-600/15',
+  Won:             'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
+  Lost:            'bg-red-50    text-red-700    ring-red-600/15',
 }
 
 interface StageBadgeProps {
@@ -22,7 +26,7 @@ export function StageBadge({ stage, className }: StageBadgeProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1',
+        BADGE,
         STAGE_STYLES[stage] ?? 'bg-zinc-100 text-zinc-600 ring-zinc-300/50',
         className,
       )}
@@ -35,11 +39,11 @@ export function StageBadge({ stage, className }: StageBadgeProps) {
 // ─── Quotation stage badge ─────────────────────────────────────────────────
 
 const QUOTATION_STAGE_STYLES: Record<QuotationStage, string> = {
-  Draft:             'bg-slate-100   text-slate-700   ring-slate-300/50',
-  'Pending Approval':'bg-yellow-100  text-yellow-700  ring-yellow-300/50',
-  Sent:              'bg-sky-100    text-sky-700    ring-sky-300/50',
-  Converted:         'bg-emerald-100 text-emerald-700 ring-emerald-300/50',
-  Rejected:          'bg-red-100     text-red-700     ring-red-300/50',
+  Draft:             'bg-slate-100   text-slate-700   ring-slate-600/15',
+  'Pending Approval':'bg-yellow-50  text-yellow-700  ring-yellow-600/15',
+  Sent:              'bg-sky-50    text-sky-700    ring-sky-600/15',
+  Converted:         'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
+  Rejected:          'bg-red-50     text-red-700     ring-red-600/15',
 }
 
 interface QuotationStageBadgeProps {
@@ -51,7 +55,7 @@ export function QuotationStageBadge({ stage, className }: QuotationStageBadgePro
   return (
     <span
       className={cn(
-        'inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1',
+        BADGE,
         QUOTATION_STAGE_STYLES[stage] ?? 'bg-zinc-100 text-zinc-600 ring-zinc-300/50',
         className,
       )}
@@ -64,9 +68,9 @@ export function QuotationStageBadge({ stage, className }: QuotationStageBadgePro
 // ─── Payment status badge ──────────────────────────────────────────────────
 
 const PAYMENT_STYLES: Record<PaymentStatus, string> = {
-  Pending:         'bg-amber-100  text-amber-700  ring-amber-300/50',
-  'Partially Paid':'bg-sky-100   text-sky-700   ring-sky-300/50',
-  Paid:            'bg-emerald-100 text-emerald-700 ring-emerald-300/50',
+  Pending:         'bg-amber-50  text-amber-700  ring-amber-600/15',
+  'Partially Paid':'bg-sky-50   text-sky-700   ring-sky-600/15',
+  Paid:            'bg-emerald-50 text-emerald-700 ring-emerald-600/15',
 }
 
 interface PaymentBadgeProps {
@@ -78,7 +82,7 @@ export function PaymentBadge({ status, className }: PaymentBadgeProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1',
+        BADGE,
         PAYMENT_STYLES[status] ?? 'bg-zinc-100 text-zinc-600 ring-zinc-300/50',
         className,
       )}
@@ -99,7 +103,7 @@ export function GenericBadge({ label, className }: GenericBadgeProps) {
   return (
     <span
       className={cn(
-        'inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium ring-1',
+        BADGE,
         'bg-zinc-100 text-zinc-700 ring-zinc-300/50',
         className,
       )}

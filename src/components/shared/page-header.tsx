@@ -55,11 +55,11 @@ export function PageHeader({
       {/* On a phone the actions sit under the title and wrap, instead of squeezing it. */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div className="min-w-0">
-          <h1 className="text-xl font-semibold text-zinc-900 leading-tight break-words sm:truncate">
+          <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 leading-tight break-words sm:truncate sm:text-[1.75rem]">
             {title}
           </h1>
           {description && (
-            <p className="mt-0.5 text-sm text-zinc-500 leading-relaxed">
+            <p className="mt-1 text-sm text-zinc-500 leading-relaxed">
               {description}
             </p>
           )}

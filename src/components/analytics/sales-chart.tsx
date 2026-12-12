@@ -95,15 +95,15 @@ export function SalesChart({
 
             <XAxis
               dataKey="displayDate"
-              tick={{ fontSize: 11, fill: '#a1a1aa' }}
-              axisLine={{ stroke: '#e4e4e7' }}
+              tick={{ fontSize: 11, fill: '#a3978a' }}
+              axisLine={{ stroke: '#e7e1d8' }}
               tickLine={false}
               interval="preserveStartEnd"
               dy={4}
             />
             <YAxis
               tickFormatter={formatCompact}
-              tick={{ fontSize: 11, fill: '#a1a1aa' }}
+              tick={{ fontSize: 11, fill: '#a3978a' }}
               axisLine={false}
               tickLine={false}
               width={56}

@@ -295,10 +295,9 @@ export function GlobalSearch({ profile }: { profile: Profile | null }) {
     <div ref={containerRef} className="relative flex-1 min-w-0 max-w-xl">
       <div
         className={cn(
-          'flex items-center gap-2 px-3 h-9 rounded-lg',
-          'bg-zinc-50 border border-zinc-200',
-          'focus-within:bg-white focus-within:border-zinc-300',
-          'focus-within:ring-2 focus-within:ring-blue-700/20',
+          'glass flex items-center gap-2 px-3.5 h-10 rounded-full',
+          'focus-within:bg-white',
+          'focus-within:ring-2 focus-within:ring-blue-700/25',
           'transition-all',
         )}
       >

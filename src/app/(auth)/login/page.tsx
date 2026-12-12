@@ -50,88 +50,38 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex">
-      {/* ── Brand panel (left) ─────────────────────────────────── */}
-      <div className="hidden lg:flex lg:w-[480px] xl:w-[520px] flex-col justify-between bg-gradient-to-br from-blue-800 to-blue-950 p-12 relative overflow-hidden">
-        {/* Decorative background circles */}
-        <div className="absolute inset-0 pointer-events-none">
-          <div className="absolute -top-24 -left-24 w-96 h-96 rounded-full bg-white/5" />
-          <div className="absolute top-1/3 -right-32 w-80 h-80 rounded-full bg-white/5" />
-          <div className="absolute -bottom-20 left-16 w-64 h-64 rounded-full bg-white/5" />
-          {/* Grid pattern */}
-          <svg
-            className="absolute inset-0 w-full h-full opacity-10"
-            xmlns="http://www.w3.org/2000/svg"
-          >
-            <defs>
-              <pattern id="grid" width="40" height="40" patternUnits="userSpaceOnUse">
-                <path
-                  d="M 40 0 L 0 0 0 40"
-                  fill="none"
-                  stroke="white"
-                  strokeWidth="0.5"
-                />
-              </pattern>
-            </defs>
-            <rect width="100%" height="100%" fill="url(#grid)" />
-          </svg>
-        </div>
-
-        {/* Logo / brand */}
-        <div className="relative z-10">
-          <div className="flex items-center gap-3 mb-8">
-            <div className="h-14 w-[84px] bg-white rounded-xl px-2 py-1 flex items-center justify-center">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src="/brand/jangid-logo.png" alt="Jangid — since 1965" className="h-full w-full object-contain" />
-            </div>
-            <div>
-              <p className="text-white font-semibold text-lg leading-tight">
-                Jangid Brothers Pvt. Ltd.
-              </p>
-              <p className="text-gold-300 text-sm">A Symbol of Quality Furniture · Since 1965</p>
-            </div>
+    <div className="app-canvas min-h-screen flex">
+      {/* ── Brand panel (left): dark polished wood ─────────────── */}
+      <div className="walnut hidden lg:flex lg:w-[480px] xl:w-[540px] flex-col justify-between p-12 m-3 rounded-3xl shadow-[var(--shadow-float)] overflow-hidden">
+        <div className="flex items-center gap-3">
+          <div className="h-14 w-[84px] bg-white rounded-2xl px-2 py-1 flex items-center justify-center shadow-[0_10px_24px_-10px_rgb(0_0_0/0.7)]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/brand/jangid-logo.png" alt="Jangid — since 1965" className="h-full w-full object-contain" />
+          </div>
+          <div>
+            <p className="font-display text-white font-semibold text-lg leading-tight tracking-tight">
+              Jangid Brothers Pvt. Ltd.
+            </p>
+            <p className="brass-text text-sm font-medium">A Symbol of Quality Furniture</p>
           </div>
         </div>
 
-        {/* Center copy */}
-        <div className="relative z-10 flex-1 flex flex-col justify-center">
-          <h1 className="text-white text-4xl xl:text-5xl font-bold leading-tight tracking-tight">
-            Complete Furniture
-            <br />
-            Retail Management
+        <div>
+          <h1 className="text-white text-[2.75rem] xl:text-[3.5rem] font-semibold leading-[1.02] tracking-tight">
+            The whole showroom, from first enquiry to delivery.
           </h1>
-          <p className="mt-4 text-blue-200 text-lg leading-relaxed max-w-xs">
-            Manage leads, quotations, inventory, and analytics — all in one
-            place.
-          </p>
-
-          {/* Feature pills */}
-          <div className="mt-10 flex flex-col gap-3">
-            {[
-              '360° Lead & Customer Tracking',
-              'Smart Quotation Builder with GST',
-              'Inventory & QR Code Management',
-              'Role-Based Access Control',
-            ].map((feat) => (
-              <div key={feat} className="flex items-center gap-3">
-                <div className="w-1.5 h-1.5 rounded-full bg-blue-400 flex-shrink-0" />
-                <span className="text-blue-100 text-sm">{feat}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="relative z-10">
-          <p className="text-blue-400 text-xs">
-            &copy; {new Date().getFullYear()} Jangid Brothers. All rights
-            reserved.
+          <p className="mt-5 text-orange-50/70 text-lg leading-relaxed max-w-sm">
+            Leads, quotations, stock, invoices and deliveries for the Jangid Brothers team.
           </p>
         </div>
+
+        <p className="text-orange-50/45 text-sm">
+          Udaipur, since 1965
+        </p>
       </div>
 
       {/* ── Login form (right) ─────────────────────────────────── */}
-      <div className="flex-1 flex items-center justify-center px-6 py-12 bg-zinc-50">
+      <div className="flex-1 flex items-center justify-center px-5 py-12">
         <div className="w-full max-w-md">
           {/* Mobile logo */}
           <div className="flex items-center gap-3 mb-8 lg:hidden">
@@ -147,12 +97,12 @@ export default function LoginPage() {
             </div>
           </div>
 
-          <div className="bg-white rounded-2xl shadow-sm border border-zinc-200 px-8 py-10">
-            <h2 className="text-2xl font-bold text-zinc-900 mb-1">
+          <div className="bg-white rounded-3xl border border-zinc-200 px-6 py-9 sm:px-9 sm:py-11 shadow-[var(--shadow-slab-hover)]">
+            <h2 className="text-3xl font-semibold tracking-tight text-zinc-900 mb-1.5">
               Sign in
             </h2>
             <p className="text-zinc-500 text-sm mb-8">
-              Enter your credentials to access the dashboard.
+              Use your Jangid Brothers account.
             </p>
 
             <form onSubmit={handleSubmit(onSubmit)} noValidate className="space-y-5">
@@ -180,7 +130,7 @@ export default function LoginPage() {
                   placeholder="you@jangirbrothers.com"
                   {...register('email')}
                   className={cn(
-                    'w-full px-3.5 py-2.5 rounded-lg border text-sm text-zinc-900',
+                    'w-full px-3.5 py-3 rounded-xl border text-sm text-zinc-900',
                     'placeholder:text-zinc-400 bg-white outline-none transition-shadow',
                     'focus:ring-2 focus:ring-blue-700/30 focus:border-blue-700',
                     errors.email
@@ -211,7 +161,7 @@ export default function LoginPage() {
                     placeholder="••••••••"
                     {...register('password')}
                     className={cn(
-                      'w-full px-3.5 py-2.5 pr-10 rounded-lg border text-sm text-zinc-900',
+                      'w-full px-3.5 py-3 pr-10 rounded-xl border text-sm text-zinc-900',
                       'placeholder:text-zinc-400 bg-white outline-none transition-shadow',
                       'focus:ring-2 focus:ring-blue-700/30 focus:border-blue-700',
                       errors.password
@@ -246,7 +196,7 @@ export default function LoginPage() {
                 disabled={isPending}
                 className={cn(
                   'w-full flex items-center justify-center gap-2',
-                  'py-2.5 px-4 rounded-lg text-sm font-semibold text-white',
+                  'py-3 px-4 rounded-xl text-sm font-semibold text-white',
                   'bg-blue-700 hover:bg-blue-800 active:bg-blue-900',
                   'transition-colors focus-visible:outline-none',
                   'focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-2',
@@ -262,7 +212,7 @@ export default function LoginPage() {
           </div>
 
           <p className="mt-6 text-center text-xs text-zinc-400">
-            Jangid Brothers Furniture &mdash; Internal CRM
+            For Jangid Brothers staff only
           </p>
         </div>
       </div>

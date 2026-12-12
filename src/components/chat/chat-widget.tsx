@@ -23,9 +23,9 @@ type ServerEvent =
 const SUGGESTIONS = [
   'What deliveries are due this week?',
   'आज कौन सी डिलीवरी देनी है?',
-  'Which orders are running late?',
-  'इस महीने की बिक्री कितनी हुई?',
+  'Naya lead add karo: Rakesh Jain 9829012345, sofa chahiye',
   'Kis kis ka payment pending hai?',
+  'Meri kitni chhutti bachi hai?',
   'Which items are low on stock?',
 ]
 
@@ -212,14 +212,14 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
         aria-expanded={open}
         className={cn(
           'fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full pl-3.5 pr-4 h-12',
-          'bg-zinc-900 text-white shadow-lg shadow-zinc-900/20',
-          'hover:bg-zinc-800 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-zinc-900',
+          'walnut text-white shadow-[var(--shadow-float)]',
+          'hover:brightness-125 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-gold-400',
           'print:hidden',
           open && 'pointer-events-none scale-90 opacity-0',
         )}
       >
-        <Sparkles className="w-4 h-4" aria-hidden="true" />
-        <span className="text-sm font-medium">Ask AI</span>
+        <Sparkles className="w-4 h-4 text-gold-300" aria-hidden="true" />
+        <span className="text-sm font-semibold">Ask AI</span>
       </button>
 
       {/* ── Panel ────────────────────────────────────────────────────────── */}
@@ -242,7 +242,7 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
         >
           <header className="flex items-center justify-between gap-2 px-4 py-3 border-b border-zinc-100 bg-zinc-50/70">
             <div className="flex items-center gap-2.5 min-w-0">
-              <span className="flex h-8 w-8 flex-none items-center justify-center rounded-full bg-zinc-900 text-white">
+              <span className="walnut flex h-8 w-8 flex-none items-center justify-center rounded-full text-gold-300">
                 <Sparkles className="w-4 h-4" aria-hidden="true" />
               </span>
               <div className="min-w-0">
@@ -289,8 +289,8 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
                   {firstName ? `Namaste, ${firstName}` : 'Namaste'} 🙏
                 </p>
                 <p className="mt-1 text-sm text-zinc-600">
-                  Ask about deliveries, orders, payments, quotations, customers or stock — in Hindi,
-                  English, or however you speak.
+                  Ask about your data, or tell me what to enter — a lead, a quotation, a payment,
+                  a leave — in Hindi, English, or however you speak.
                 </p>
                 <div className="mt-4 flex flex-col items-start gap-2">
                   {SUGGESTIONS.map((suggestion) => (
@@ -305,7 +305,7 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
                   ))}
                 </div>
                 <p className="mt-5 text-xs text-zinc-400">
-                  The assistant only reads your CRM data — it cannot change anything.
+                  It makes entries with your own permissions. It cannot delete anything.
                 </p>
               </div>
             ) : (

@@ -1,12 +1,19 @@
 import type { Metadata } from 'next'
-import { Inter } from 'next/font/google'
+import { Bricolage_Grotesque, Geist } from 'next/font/google'
 import { Toaster } from 'sonner'
 import { QueryProvider } from '@/components/providers/query-provider'
 import './globals.css'
 
-const inter = Inter({
-  subsets: ['latin'],
-  variable: '--font-inter',
+// Geist for reading and data; Bricolage Grotesque for headings and big figures.
+// latin-ext carries the rupee sign.
+const geist = Geist({
+  subsets: ['latin', 'latin-ext'],
+  variable: '--font-geist',
+  display: 'swap',
+})
+const bricolage = Bricolage_Grotesque({
+  subsets: ['latin', 'latin-ext'],
+  variable: '--font-bricolage',
   display: 'swap',
 })
 
@@ -20,7 +27,7 @@ export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
     <html
       lang="en"
-      className={`${inter.variable} h-full`}
+      className={`${geist.variable} ${bricolage.variable} h-full`}
       suppressHydrationWarning
     >
       <body className="h-full antialiased font-sans bg-zinc-50 text-zinc-900">

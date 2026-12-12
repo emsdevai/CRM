@@ -7,12 +7,12 @@ import {
   ArrowUpRight,
   ArrowRight,
   Package,
+  Plus,
+  ScanLine,
 } from 'lucide-react'
 import { StatCard } from '@/components/shared/stat-card'
 import { SalesChart } from '@/components/analytics/sales-chart'
 import { CategoryPie } from '@/components/analytics/category-pie'
-import { PendingApprovalsBanner } from '@/components/shared/pending-approvals-banner'
-import { PageHeader } from '@/components/shared/page-header'
 import { StageBadge, PaymentBadge } from '@/components/shared/status-badge'
 import {
   getDashboardKPIs,
@@ -34,15 +34,17 @@ import { BUSINESS_TIME_ZONE } from '@/lib/utils/dates'
 // Category fill colours matching FURNITURE_CATEGORIES
 // ---------------------------------------------------------------------------
 const CATEGORY_COLORS: Record<string, string> = {
-  'Living Room': '#0ea5e9',
-  Bedroom:       '#3b82f6',
-  Dining:        '#f59e0b',
-  Office:        '#8b5cf6',
-  Outdoor:       '#06b6d4',
-  Storage:       '#ec4899',
-  Decor:         '#f97316',
-  Uncategorized: '#a1a1aa',
+  'Living Room': '#ad5a22', // rust
+  Bedroom:       '#0f766e', // lake teal
+  Dining:        '#d1a437', // brass
+  Office:        '#4b5d8a', // slate blue
+  Outdoor:       '#7c9a5c', // sage
+  Storage:       '#7c3a5c', // plum
+  Decor:         '#c8746a', // clay rose
+  Uncategorized: '#a3978a',
 }
+// Categories without a colour of their own take the next one from this list.
+const CATEGORY_PALETTE = ['#ad5a22', '#0f766e', '#d1a437', '#4b5d8a', '#7c3a5c', '#7c9a5c', '#c8746a', '#5a2d14']
 
 // ---------------------------------------------------------------------------
 // Time-aware greeting
@@ -110,7 +112,7 @@ function RecentLeadsTable({
                   <StageBadge stage={lead.stage} />
                 </td>
                 <td className="px-5 py-2.5 text-right hidden md:table-cell">
-                  <span className="text-xs text-zinc-400">
+                  <span className="whitespace-nowrap text-xs text-zinc-400">
                     {formatRelativeTime(lead.created_at)}
                   </span>
                 </td>
@@ -338,10 +340,10 @@ export default async function DashboardPage() {
     revenue: d.revenue,
   }))
 
-  const pieData = categoryRevenue.map((c) => ({
+  const pieData = categoryRevenue.map((c, index) => ({
     category: c.category,
     revenue: c.revenue,
-    fill: CATEGORY_COLORS[c.category] ?? '#a1a1aa',
+    fill: CATEGORY_COLORS[c.category] ?? CATEGORY_PALETTE[index % CATEGORY_PALETTE.length],
   }))
 
   // Date string
@@ -350,26 +352,82 @@ export default async function DashboardPage() {
     day: 'numeric',
     month: 'long',
     year: 'numeric',
+    timeZone: BUSINESS_TIME_ZONE,
   }).format(new Date())
 
   const showApprovalsBanner =
     pendingCount > 0 && profile?.role !== 'salesperson'
 
+  // The opening panel says, in a sentence, what needs attention today.
+  const activeLeads = kpis?.active_leads ?? 0
+  const counts = deliverySummary && !deliverySummary.setupRequired && !deliverySummary.error ? deliverySummary.counts : null
+  const dueSoon = counts ? counts.today + counts.this_week : 0
+  const overdue = counts?.overdue ?? 0
+  const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+  const briefing: { text: string; href: string; urgent?: boolean }[] = [
+    { text: plural(activeLeads, 'lead in play', 'leads in play'), href: '/leads' },
+  ]
+  if (showApprovalsBanner) {
+    briefing.push({
+      text: plural(pendingCount, 'quotation waiting for your approval', 'quotations waiting for your approval'),
+      href: '/quotations?stage=Pending+Approval',
+    })
+  }
+  if (overdue > 0) {
+    briefing.push({ text: plural(overdue, 'delivery running late', 'deliveries running late'), href: '/deliveries', urgent: true })
+  } else if (counts) {
+    briefing.push({
+      text: dueSoon > 0 ? plural(dueSoon, 'delivery due this week', 'deliveries due this week') : 'no deliveries due this week',
+      href: '/deliveries',
+    })
+  }
+
   return (
     <div className="space-y-5">
-      {/* Page header */}
-      <PageHeader
-        title={getGreeting(profile?.name ?? null)}
-        description={todayStr}
-      />
-
-      {/* Pending approvals banner */}
-      {showApprovalsBanner && (
-        <PendingApprovalsBanner count={pendingCount} />
-      )}
+      {/* Opening panel: who, when, and what needs attention */}
+      <section className="walnut settle-in overflow-hidden rounded-3xl px-5 py-6 shadow-[var(--shadow-float)] sm:px-8 sm:py-8">
+        <p className="text-sm font-medium text-orange-50/60">{todayStr}</p>
+        <h1 className="mt-1.5 text-3xl font-semibold leading-[1.05] tracking-tight text-white sm:text-[2.75rem]">
+          {getGreeting(profile?.name ?? null)}
+        </h1>
+        <p className="mt-4 max-w-2xl text-base leading-relaxed text-orange-50/75 sm:text-lg">
+          {briefing.map((item, index) => (
+            <span key={item.href + index}>
+              {index > 0 && (index === briefing.length - 1 ? ' and ' : ', ')}
+              <Link
+                href={item.href}
+                className={
+                  item.urgent
+                    ? 'font-semibold text-red-300 underline decoration-red-300/50 underline-offset-4 hover:decoration-red-300'
+                    : 'font-semibold text-gold-200 underline decoration-gold-300/40 underline-offset-4 hover:decoration-gold-200'
+                }
+              >
+                {index === 0 ? item.text.charAt(0).toUpperCase() + item.text.slice(1) : item.text}
+              </Link>
+            </span>
+          ))}
+          .
+        </p>
+        <div className="mt-6 flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/quotations/new"
+            className="btn-brass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#2c160b]"
+          >
+            <Plus className="h-4 w-4" aria-hidden="true" />
+            New quotation
+          </Link>
+          <Link
+            href="/scan"
+            className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/[0.08] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/[0.16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-200"
+          >
+            <ScanLine className="h-4 w-4" aria-hidden="true" />
+            Scan a product
+          </Link>
+        </div>
+      </section>
 
       {/* KPI row */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="settle-in-2 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
         <StatCard
           title="Total Revenue"
           value={totalRevenueFormatted}

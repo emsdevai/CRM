@@ -73,20 +73,20 @@ export default async function WelcomePage() {
   if (user) redirect('/dashboard')
 
   return (
-    <div className="min-h-screen bg-[#fdf9f4] text-zinc-900">
+    <div className="app-canvas min-h-screen text-zinc-900">
       {/* ── Top bar ─────────────────────────────────────────────── */}
       <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-5 py-4 sm:px-8">
         <div className="flex items-center gap-3 min-w-0">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/brand/jangid-logo.png" alt="Jangid — since 1965" className="h-11 w-auto flex-shrink-0 rounded-md bg-white" />
+          <img src="/brand/jangid-logo.png" alt="Jangid — since 1965" className="h-11 w-auto flex-shrink-0 rounded-xl bg-white shadow-[var(--shadow-slab)]" />
           <div className="min-w-0">
-            <p className="truncate text-sm font-bold leading-tight sm:text-base">Jangid Brothers Pvt. Ltd.</p>
+            <p className="truncate font-display text-sm font-semibold leading-tight tracking-tight sm:text-base">Jangid Brothers Pvt. Ltd.</p>
             <p className="truncate text-xs text-zinc-500">A Symbol of Quality Furniture · Since 1965</p>
           </div>
         </div>
         <Link
           href="/login"
-          className="flex-shrink-0 rounded-lg bg-blue-700 px-4 py-2 text-sm font-semibold text-white hover:bg-blue-800 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-2"
+          className="flex-shrink-0 rounded-full bg-blue-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-blue-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700 focus-visible:ring-offset-2"
         >
           Log in
         </Link>
@@ -94,25 +94,24 @@ export default async function WelcomePage() {
 
       {/* ── Hero ────────────────────────────────────────────────── */}
       <section className="mx-auto max-w-6xl px-5 pb-10 pt-8 sm:px-8 sm:pt-14">
-        <div className="overflow-hidden rounded-3xl bg-gradient-to-br from-blue-800 to-blue-950 px-6 py-12 text-white sm:px-12 sm:py-16">
-          <p className="text-sm font-medium uppercase tracking-widest text-gold-300">Business suite</p>
-          <h1 className="mt-3 max-w-2xl text-3xl font-bold leading-tight tracking-tight sm:text-5xl">
+        <div className="walnut settle-in overflow-hidden rounded-3xl px-6 py-12 shadow-[var(--shadow-float)] sm:px-14 sm:py-20">
+          <h1 className="max-w-3xl text-4xl font-semibold leading-[1.02] tracking-tight text-white sm:text-6xl lg:text-7xl">
             The whole showroom, from first enquiry to delivery.
           </h1>
-          <p className="mt-4 max-w-xl text-base leading-relaxed text-blue-100 sm:text-lg">
+          <p className="mt-6 max-w-xl text-base leading-relaxed text-orange-50/75 sm:text-lg">
             Leads, quotations, stock, invoices, deliveries and staff — one place for the
             Jangid Brothers team, on the phone or at the desk.
           </p>
           <div className="mt-8 flex flex-wrap items-center gap-3">
             <Link
               href="/login"
-              className="rounded-lg bg-white px-5 py-2.5 text-sm font-semibold text-blue-800 hover:bg-blue-50 transition-colors"
+              className="btn-brass rounded-full px-6 py-3 text-sm font-semibold"
             >
               Log in to continue
             </Link>
             <a
               href="#features"
-              className="rounded-lg border border-white/30 px-5 py-2.5 text-sm font-semibold text-white hover:bg-white/10 transition-colors"
+              className="rounded-full border border-white/20 bg-white/[0.08] px-6 py-3 text-sm font-semibold text-white hover:bg-white/[0.16] transition-colors"
             >
               See what it does
             </a>
@@ -122,14 +121,14 @@ export default async function WelcomePage() {
 
       {/* ── Features ────────────────────────────────────────────── */}
       <section id="features" className="mx-auto max-w-6xl px-5 pb-16 sm:px-8">
-        <h2 className="text-xl font-bold sm:text-2xl">Everything in one place</h2>
+        <h2 className="text-2xl font-semibold tracking-tight sm:text-4xl">Everything in one place</h2>
         <div className="mt-6 grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {FEATURES.map(({ icon: Icon, title, text }) => (
-            <div key={title} className="rounded-2xl border border-blue-100 bg-white p-5">
-              <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+            <div key={title} className="slab-lift rounded-2xl border border-zinc-200 bg-white p-6">
+              <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-gradient-to-br from-blue-100 to-blue-50 text-blue-700 ring-1 ring-blue-700/10">
                 <Icon className="h-5 w-5" aria-hidden="true" />
               </div>
-              <h3 className="mt-4 text-base font-semibold">{title}</h3>
+              <h3 className="mt-4 font-display text-lg font-semibold tracking-tight">{title}</h3>
               <p className="mt-1.5 text-sm leading-relaxed text-zinc-600">{text}</p>
             </div>
           ))}
@@ -137,7 +136,7 @@ export default async function WelcomePage() {
       </section>
 
       {/* ── Footer ──────────────────────────────────────────────── */}
-      <footer className="border-t border-blue-100 bg-white">
+      <footer className="border-t border-zinc-200 bg-white/70">
         <div className="mx-auto flex max-w-6xl flex-col gap-2 px-5 py-6 text-sm text-zinc-600 sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <p>52 Saraswati Marg, Opp. M.B. College Ground, Udaipur, Rajasthan 313001</p>
           <p>

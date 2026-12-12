@@ -50,7 +50,7 @@ export function LeadSourceChart({ data }: LeadSourceChartProps) {
       >
         <XAxis
           type="number"
-          tick={{ fontSize: 11, fill: '#a1a1aa' }}
+          tick={{ fontSize: 11, fill: '#a3978a' }}
           axisLine={false}
           tickLine={false}
         />
@@ -58,11 +58,11 @@ export function LeadSourceChart({ data }: LeadSourceChartProps) {
           type="category"
           dataKey="source"
           width={88}
-          tick={{ fontSize: 11, fill: '#71717a' }}
+          tick={{ fontSize: 11, fill: '#776b5f' }}
           axisLine={false}
           tickLine={false}
         />
-        <Tooltip content={<CustomTooltip />} cursor={{ fill: '#f4f4f5' }} />
+        <Tooltip content={<CustomTooltip />} cursor={{ fill: '#f3efe9' }} />
         <Bar dataKey="count" radius={[0, 4, 4, 0]} maxBarSize={20}>
           {data.map((entry, idx) => (
             <Cell key={`cell-${idx}`} fill={entry.fill} />

@@ -15,8 +15,8 @@ export function PendingApprovalsBanner({ count, className }: PendingApprovalsBan
   return (
     <div
       className={cn(
-        'flex items-center justify-between gap-4 rounded-xl px-4 py-3',
-        'bg-amber-50 border border-amber-200',
+        'flex items-center justify-between gap-4 rounded-2xl px-4 py-3',
+        'border border-amber-300/50 bg-gradient-to-r from-amber-50 to-white shadow-[var(--shadow-slab)]',
         className,
       )}
       role="alert"
@@ -36,9 +36,9 @@ export function PendingApprovalsBanner({ count, className }: PendingApprovalsBan
       <Link
         href="/quotations?stage=Pending+Approval"
         className={cn(
-          'flex items-center gap-1.5 text-xs font-semibold text-amber-700',
-          'bg-amber-100 hover:bg-amber-200 transition-colors',
-          'px-3 py-1.5 rounded-lg flex-shrink-0',
+          'flex items-center gap-1.5 text-xs font-semibold text-amber-800',
+          'bg-amber-200/70 hover:bg-amber-200 transition-colors',
+          'px-3.5 py-1.5 rounded-full flex-shrink-0',
         )}
       >
         Review Now

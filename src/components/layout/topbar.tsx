@@ -29,7 +29,7 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
   const userInitials = getInitials(profile?.name)
 
   return (
-    <header className="h-16 bg-white border-b border-zinc-200 flex items-center px-2 sm:px-4 gap-1.5 sm:gap-3 flex-shrink-0">
+    <header className="flex h-16 flex-shrink-0 items-center gap-1.5 px-2 sm:gap-3 sm:px-6">
       {/* ── Mobile left controls ─────────────────────────────────────── */}
       <div className="lg:hidden flex items-center flex-shrink-0">
         {/* Back arrow on detail pages, hamburger on top-level */}
@@ -38,8 +38,8 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
             type="button"
             onClick={() => router.back()}
             className={cn(
-              'p-2 rounded-lg',
-              'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
+              'p-2 rounded-xl',
+              'text-zinc-600 hover:text-zinc-900 hover:bg-white/70',
               'transition-colors focus-visible:outline-none',
               'focus-visible:ring-2 focus-visible:ring-blue-700',
             )}
@@ -52,8 +52,8 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
             type="button"
             onClick={onMenuToggle}
             className={cn(
-              'p-2 rounded-lg',
-              'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
+              'p-2 rounded-xl',
+              'text-zinc-600 hover:text-zinc-900 hover:bg-white/70',
               'transition-colors focus-visible:outline-none',
               'focus-visible:ring-2 focus-visible:ring-blue-700',
             )}
@@ -66,8 +66,8 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
         <Link
           href="/dashboard"
           className={cn(
-            'p-2 rounded-lg',
-            'text-zinc-500 hover:text-zinc-700 hover:bg-zinc-100',
+            'p-2 rounded-xl',
+            'text-zinc-600 hover:text-zinc-900 hover:bg-white/70',
             'transition-colors focus-visible:outline-none',
             'focus-visible:ring-2 focus-visible:ring-blue-700',
           )}
@@ -87,7 +87,7 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
         {/* User avatar + name */}
         <div className="flex items-center gap-2.5 sm:pl-1">
           <div
-            className="w-8 h-8 rounded-full bg-blue-700 flex items-center justify-center flex-shrink-0"
+            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-full bg-gradient-to-br from-blue-500 to-blue-800 shadow-[0_6px_14px_-6px_rgb(156_74_26/0.7)] ring-2 ring-white"
             aria-hidden="true"
           >
             <span className="text-white text-xs font-semibold leading-none">

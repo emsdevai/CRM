@@ -23,19 +23,19 @@ import { formatCurrency } from '@/lib/utils'
 // Category colours
 // ---------------------------------------------------------------------------
 const CATEGORY_COLORS: Record<string, string> = {
-  'Living Room': '#0ea5e9',
-  Bedroom:       '#3b82f6',
-  Dining:        '#f59e0b',
-  Office:        '#8b5cf6',
-  Outdoor:       '#06b6d4',
-  Storage:       '#ec4899',
-  Decor:         '#f97316',
-  Uncategorized: '#a1a1aa',
+  'Living Room': '#ad5a22',
+  Bedroom:       '#0f766e',
+  Dining:        '#d1a437',
+  Office:        '#4b5d8a',
+  Outdoor:       '#7c9a5c',
+  Storage:       '#7c3a5c',
+  Decor:         '#c8746a',
+  Uncategorized: '#a3978a',
 }
 
 const SOURCE_COLORS = [
-  '#9c4a1a', '#0ea5e9', '#f59e0b', '#8b5cf6',
-  '#06b6d4', '#ec4899', '#f97316', '#a1a1aa',
+  '#ad5a22', '#0f766e', '#d1a437', '#4b5d8a',
+  '#7c3a5c', '#7c9a5c', '#c8746a', '#a3978a',
 ]
 
 // ---------------------------------------------------------------------------
@@ -438,10 +438,10 @@ export default async function AnalyticsPage({
   const inventory = inventoryResult.data
   const monthlyFinancials = monthlyFinancialsResult.data
 
-  const pieData = categoryRevenue.map((c) => ({
+  const pieData = categoryRevenue.map((c, index) => ({
     category: c.category,
     revenue: c.revenue,
-    fill: CATEGORY_COLORS[c.category] ?? '#a1a1aa',
+    fill: CATEGORY_COLORS[c.category] ?? SOURCE_COLORS[index % SOURCE_COLORS.length],
   }))
 
   const sourceChartData = leadSources.map((s, i) => ({
