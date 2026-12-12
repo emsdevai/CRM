@@ -38,22 +38,27 @@ export function whatsappChatUrl(number: string | null | undefined, text: string)
   return `https://wa.me/${to}?text=${encodeURIComponent(text)}`
 }
 
-export interface QuotationMessage {
+/** What is being sent; the word is used in the message as it is. */
+export type SharedDocumentKind = 'quotation' | 'invoice'
+
+export interface DocumentMessage {
+  kind: SharedDocumentKind
   customerName?: string | null
-  quoteNo: string
+  /** The quotation or invoice number as printed on it. */
+  number: string
   companyName: string
 }
 
 const greeting = (name?: string | null) => (name?.trim() ? `Dear ${name.trim()},` : 'Hello,')
 
 /** The message that carries the customer's link. *…* is bold in WhatsApp. */
-export function quotationLinkMessage(message: QuotationMessage & { link: string }): string {
+export function documentLinkMessage(message: DocumentMessage & { link: string }): string {
   return [
     greeting(message.customerName),
     '',
-    `Your quotation *${message.quoteNo}* from *${message.companyName}* is ready.`,
+    `Your ${message.kind} *${message.number}* from *${message.companyName}* is ready.`,
     '',
-    '*Click here to view your quotation:*',
+    `*Click here to view your ${message.kind}:*`,
     message.link,
     '',
     'Thank you.',
@@ -61,11 +66,11 @@ export function quotationLinkMessage(message: QuotationMessage & { link: string 
 }
 
 /** The message that goes with the PDF file. */
-export function quotationFileMessage(message: QuotationMessage): string {
+export function documentFileMessage(message: DocumentMessage): string {
   return [
     greeting(message.customerName),
     '',
-    `Your quotation *${message.quoteNo}* from *${message.companyName}* is attached.`,
+    `Your ${message.kind} *${message.number}* from *${message.companyName}* is attached.`,
     '',
     'Thank you.',
   ].join('\n')

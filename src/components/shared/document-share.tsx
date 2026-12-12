@@ -1,12 +1,12 @@
 'use client'
 
-// Send the quotation to the customer on WhatsApp.
+// Send a quotation or an invoice to the customer on WhatsApp.
 //
 // Two ways, both opening the customer's own chat (the number is taken from the
-// quotation, and can be corrected here) with the message already typed:
+// document, and can be corrected here) with the message already typed:
 //
 //   Link  — one tap. The message carries a short link; the customer taps it to
-//           view the quotation and download the PDF, without any sign-in.
+//           view the document and download the PDF, without any sign-in.
 //   PDF   — the PDF is made here in the browser and saved on this device, the
 //           chat opens, and the file is attached there. (WhatsApp does not let
 //           a web page attach a file.) On a phone the share sheet is offered as
@@ -20,21 +20,25 @@ import { buildDocumentPdf } from '@/lib/client/document-pdf'
 import { pdfFileName } from '@/lib/pdf-pages'
 import {
   displayWhatsappNumber,
-  quotationFileMessage,
-  quotationLinkMessage,
+  documentFileMessage,
+  documentLinkMessage,
   whatsappChatUrl,
   whatsappNumber,
+  type SharedDocumentKind,
 } from '@/lib/whatsapp'
 import { WhatsAppIcon } from '@/components/shared/whatsapp-icon'
 
 interface Props {
-  quotationId: string
-  /** "/q/<code>" — the customer's link, made on the server. Null when links are off. */
+  kind: SharedDocumentKind
+  /** The staff's printable page of the document; the PDF is made from it. */
+  documentUrl: string
+  /** "/q/<code>" or "/i/<code>" — the customer's link, made on the server. Null when links are off. */
   sharePath: string | null
   /** The customer's WhatsApp number with country code, digits only; null when none is on record. */
   whatsappTo: string | null
   customerName: string | null
-  quoteNo: string
+  /** The quotation or invoice number as printed on it. */
+  number: string
   companyName: string
 }
 
@@ -47,16 +51,18 @@ function formatSize(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
-export function QuotationShare({ quotationId, sharePath, whatsappTo, customerName, quoteNo, companyName }: Props) {
+export function DocumentShare({ kind, documentUrl, sharePath, whatsappTo, customerName, number: documentNo, companyName }: Props) {
+  const word = kind // "quotation" / "invoice", as written in the texts below
+  const Word = kind === 'invoice' ? 'Invoice' : 'Quotation'
   const [open, setOpen] = useState(false)
   const [pdf, setPdf] = useState<PdfState>({ status: 'idle' })
   const [copied, setCopied] = useState(false)
-  // Filled in from the quotation; the salesperson only touches it to correct it.
+  // Filled in from the document; the salesperson only touches it to correct it.
   const [phone, setPhone] = useState(() => displayWhatsappNumber(whatsappTo))
   const building = useRef(false)
 
   const number = whatsappNumber(phone)
-  const details = { customerName, quoteNo, companyName }
+  const details = { kind, customerName, number: documentNo, companyName }
 
   // The PDF is made as soon as the dialog opens, so it is ready by the time a button is tapped.
   // (Sharing must happen directly on a tap; it cannot wait for the file to be made.)
@@ -64,7 +70,7 @@ export function QuotationShare({ quotationId, sharePath, whatsappTo, customerNam
     if (!open || building.current || pdf.status === 'ready') return
     building.current = true
     setPdf({ status: 'working' })
-    buildDocumentPdf(`/api/quotations/${quotationId}/pdf`, pdfFileName('Quotation', quoteNo, customerName))
+    buildDocumentPdf(documentUrl, pdfFileName(Word, documentNo, customerName))
       .then((file) => setPdf({ status: 'ready', file }))
       .catch((error: unknown) =>
         setPdf({
@@ -75,7 +81,7 @@ export function QuotationShare({ quotationId, sharePath, whatsappTo, customerNam
       .finally(() => {
         building.current = false
       })
-  }, [open, pdf.status, quotationId, quoteNo, customerName])
+  }, [open, pdf.status, documentUrl, Word, documentNo, customerName])
 
   const file = pdf.status === 'ready' ? pdf.file : null
   const canShareFile =
@@ -88,7 +94,7 @@ export function QuotationShare({ quotationId, sharePath, whatsappTo, customerNam
   }
 
   function sendLink() {
-    openChat(quotationLinkMessage({ ...details, link: absoluteLink() }))
+    openChat(documentLinkMessage({ ...details, link: absoluteLink() }))
   }
 
   function downloadFile() {
@@ -105,14 +111,14 @@ export function QuotationShare({ quotationId, sharePath, whatsappTo, customerNam
 
   function sendFile() {
     downloadFile()
-    openChat(quotationFileMessage(details))
+    openChat(documentFileMessage(details))
     toast.message('PDF saved — in the chat, tap the paperclip, choose Document and pick it.')
   }
 
   async function shareFile() {
     if (!file) return
     try {
-      await navigator.share({ files: [file], title: `Quotation ${quoteNo}`, text: quotationFileMessage(details) })
+      await navigator.share({ files: [file], title: `${Word} ${documentNo}`, text: documentFileMessage(details) })
     } catch (error) {
       // Closing the share sheet is not an error.
       if (error instanceof DOMException && error.name === 'AbortError') return
@@ -153,7 +159,7 @@ export function QuotationShare({ quotationId, sharePath, whatsappTo, customerNam
         <Dialog.Content className="fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] overflow-y-auto rounded-t-2xl bg-white p-5 shadow-xl focus:outline-none sm:inset-x-auto sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl">
           <div className="flex items-start justify-between gap-3">
             <div>
-              <Dialog.Title className="text-base font-semibold text-zinc-900">Send quotation {quoteNo}</Dialog.Title>
+              <Dialog.Title className="text-base font-semibold text-zinc-900">Send {word} {documentNo}</Dialog.Title>
               <Dialog.Description className="mt-0.5 text-sm text-zinc-500">
                 {customerName ? `To ${customerName}. ` : ''}The customer needs no login.
               </Dialog.Description>
@@ -184,7 +190,7 @@ export function QuotationShare({ quotationId, sharePath, whatsappTo, customerNam
             </div>
             {number ? (
               <p className="mt-1 text-xs text-zinc-500">
-                {whatsappTo && number === whatsappTo ? 'Taken from the quotation. ' : ''}
+                {whatsappTo && number === whatsappTo ? `Taken from the ${word}. ` : ''}
                 The chat with {displayWhatsappNumber(number)} opens with the message typed in.
               </p>
             ) : (
@@ -206,7 +212,7 @@ export function QuotationShare({ quotationId, sharePath, whatsappTo, customerNam
                 Send link on WhatsApp
               </button>
               <p className="mt-2 text-xs text-zinc-500">
-                Just press Send in WhatsApp. The customer taps the link to view the quotation and download the PDF.
+                Just press Send in WhatsApp. The customer taps the link to view the {word} and download the PDF.
               </p>
               <button type="button" onClick={copyLink} className={`${secondary} mt-2`}>
                 {copied ? <Check className="h-4 w-4" /> : <Link2 className="h-4 w-4" />}

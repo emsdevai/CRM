@@ -1,6 +1,8 @@
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import {
+  invoiceSharePath,
+  invoiceSharePdfPath,
   quotationSharePath,
   quotationSharePdfPath,
   readQuotationShare,
@@ -12,8 +14,8 @@ import {
 } from '../src/lib/share-link'
 import {
   displayWhatsappNumber,
-  quotationFileMessage,
-  quotationLinkMessage,
+  documentFileMessage,
+  documentLinkMessage,
   whatsappChatUrl,
 } from '../src/lib/whatsapp'
 
@@ -71,9 +73,10 @@ test('customer links: the short form and the older ?t= form both open, nothing e
 })
 
 test('WhatsApp chat link: the customer number and the whole message are filled in', () => {
-  const text = quotationLinkMessage({
+  const text = documentLinkMessage({
+    kind: 'quotation',
     customerName: 'Vikram Sharma',
-    quoteNo: '1/26-27',
+    number: '1/26-27',
     companyName: 'Jangid Brothers Pvt. Ltd.',
     link: 'https://example.test/q/abc',
   })
@@ -84,8 +87,33 @@ test('WhatsApp chat link: the customer number and the whole message are filled i
   assert.equal(url.searchParams.get('text'), text)
   // no number on record: WhatsApp's own chat picker
   assert.equal(new URL(whatsappChatUrl(null, 'hi')).pathname, '/')
-  assert.match(quotationLinkMessage({ quoteNo: '1', companyName: 'JB', link: 'x' }), /^Hello,\n/)
-  assert.doesNotMatch(quotationFileMessage({ customerName: 'A', quoteNo: '1', companyName: 'JB' }), /http/)
+  assert.match(documentLinkMessage({ kind: 'quotation', number: '1', companyName: 'JB', link: 'x' }), /^Hello,\n/)
+  assert.doesNotMatch(documentFileMessage({ kind: 'quotation', customerName: 'A', number: '1', companyName: 'JB' }), /http/)
+})
+
+test('invoices: their own link, which a quotation link cannot stand in for', () => {
+  const path = invoiceSharePath(ID, SECRET)
+  assert.match(path, /^\/i\/[A-Za-z0-9_-]{34}$/)
+  assert.equal(invoiceSharePdfPath(ID, SECRET), `${path}/pdf`)
+  const invoiceCode = shareCode('invoice', ID, SECRET)
+  const quotationCode = shareCode('quotation', ID, SECRET)
+  assert.equal(readShareCode('invoice', invoiceCode, SECRET), ID)
+  // same id, other kind: the signature differs, so neither opens the other
+  assert.notEqual(invoiceCode, quotationCode)
+  assert.equal(readShareCode('invoice', quotationCode, SECRET), null)
+  assert.equal(readShareCode('quotation', invoiceCode, SECRET), null)
+  assert.equal(readQuotationShare(invoiceCode, null, SECRET), null)
+
+  const text = documentLinkMessage({
+    kind: 'invoice',
+    customerName: 'Rajesh Mehta',
+    number: 'JB/2026/0001',
+    companyName: 'Jangid Brothers Pvt. Ltd.',
+    link: 'https://example.test/i/abc',
+  })
+  assert.match(text, /Your invoice \*JB\/2026\/0001\* from/)
+  assert.match(text, /\*Click here to view your invoice:\*\nhttps:\/\/example\.test\/i\/abc\n/)
+  assert.match(documentFileMessage({ kind: 'invoice', number: 'JB/2026/0001', companyName: 'JB' }), /Your invoice \*JB\/2026\/0001\* from \*JB\* is attached\./)
 })
 
 test('WhatsApp numbers are shown the way people read them', () => {

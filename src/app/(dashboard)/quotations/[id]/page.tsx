@@ -25,7 +25,7 @@ import { getDocumentDefaults } from '@/lib/server/company'
 import { computeDocumentTotals, parseTerms } from '@/lib/document-totals'
 import { chargesFromRecord, resolveTaxChoice } from '@/lib/document-charges'
 import { DocumentTotalsBox } from '@/components/shared/document-charges'
-import { QuotationShare } from '@/components/quotations/quotation-share'
+import { DocumentShare } from '@/components/shared/document-share'
 import { QuotationOwnerSelect } from '@/components/quotations/quotation-owner'
 import { quotationSharePath, whatsappNumber } from '@/lib/share-link'
 import { shareSecret } from '@/lib/server/share-secret'
@@ -112,12 +112,13 @@ export default async function QuotationDetailPage({ params }: PageProps) {
               <Download className="w-3.5 h-3.5" />
               Download PDF
             </Link>
-            <QuotationShare
-              quotationId={id}
+            <DocumentShare
+              kind="quotation"
+              documentUrl={`/api/quotations/${id}/pdf`}
               sharePath={sharePath}
               whatsappTo={whatsappNumber(sharePhone)}
               customerName={recipient?.name ?? null}
-              quoteNo={shortId}
+              number={shortId}
               companyName={DEFAULT_QUOTATION_COMPANY.name}
             />
             <QuotationStageBadge stage={quotation.stage} />

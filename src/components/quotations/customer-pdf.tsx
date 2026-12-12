@@ -1,8 +1,8 @@
 'use client'
 
 // The customer's "Download PDF" page: makes the PDF from their view of the
-// quotation, starts the download, and leaves a button in case the browser did
-// not save it by itself.
+// quotation or invoice, starts the download, and leaves a button in case the
+// browser did not save it by itself.
 
 import { useEffect, useRef, useState } from 'react'
 import { Download, FileText, Loader2, TriangleAlert } from 'lucide-react'
@@ -14,7 +14,13 @@ type State =
   | { status: 'ready'; name: string; url: string }
   | { status: 'failed'; message: string }
 
-export function CustomerPdf({ documentPath }: { documentPath: string }) {
+export function CustomerPdf({
+  documentPath,
+  kind = 'quotation',
+}: {
+  documentPath: string
+  kind?: 'quotation' | 'invoice'
+}) {
   const [state, setState] = useState<State>({ status: 'working' })
   const started = useRef(false)
   const downloadLink = useRef<HTMLAnchorElement>(null)
@@ -22,7 +28,7 @@ export function CustomerPdf({ documentPath }: { documentPath: string }) {
   useEffect(() => {
     if (started.current) return
     started.current = true
-    buildDocumentPdf(documentPath, (title) => pdfFileName(title || 'Quotation', ''))
+    buildDocumentPdf(documentPath, (title) => pdfFileName(title || (kind === 'invoice' ? 'Invoice' : 'Quotation'), ''))
       .then((file) => setState({ status: 'ready', name: file.name, url: URL.createObjectURL(file) }))
       .catch((error: unknown) =>
         setState({
@@ -46,7 +52,7 @@ export function CustomerPdf({ documentPath }: { documentPath: string }) {
         {state.status === 'working' && (
           <div role="status" aria-live="polite">
             <Loader2 className="mx-auto mt-6 h-8 w-8 animate-spin text-blue-700" aria-hidden="true" />
-            <h1 className="mt-4 text-base font-semibold text-zinc-900">Preparing your quotation…</h1>
+            <h1 className="mt-4 text-base font-semibold text-zinc-900">Preparing your {kind}…</h1>
             <p className="mt-1 text-sm text-zinc-500">This takes a few seconds.</p>
           </div>
         )}
@@ -54,7 +60,7 @@ export function CustomerPdf({ documentPath }: { documentPath: string }) {
         {state.status === 'ready' && (
           <div role="status" aria-live="polite">
             <FileText className="mx-auto mt-6 h-8 w-8 text-blue-700" aria-hidden="true" />
-            <h1 className="mt-4 text-base font-semibold text-zinc-900">Your quotation is ready</h1>
+            <h1 className="mt-4 text-base font-semibold text-zinc-900">Your {kind} is ready</h1>
             <p className="mt-1 break-words text-sm text-zinc-500">{state.name}</p>
             <a
               ref={downloadLink}
@@ -74,13 +80,13 @@ export function CustomerPdf({ documentPath }: { documentPath: string }) {
             <h1 className="mt-4 text-base font-semibold text-zinc-900">The PDF could not be made</h1>
             <p className="mt-1 text-sm text-zinc-500">{state.message}</p>
             <p className="mt-1 text-sm text-zinc-500">
-              Open the quotation and use Print → Save as PDF instead.
+              Open the {kind} and use Print → Save as PDF instead.
             </p>
           </div>
         )}
 
         <a href={documentPath} className="mt-4 inline-block text-sm font-medium text-blue-700 hover:underline">
-          View the quotation
+          View the {kind}
         </a>
       </div>
     </main>

@@ -19,6 +19,10 @@ import { getDocumentDefaults } from '@/lib/server/company'
 import { computeDocumentTotals, parseTerms } from '@/lib/document-totals'
 import { chargesFromRecord, resolveTaxChoice } from '@/lib/document-charges'
 import { DocumentTotalsBox } from '@/components/shared/document-charges'
+import { DocumentShare } from '@/components/shared/document-share'
+import { invoiceSharePath, whatsappNumber } from '@/lib/share-link'
+import { shareSecret } from '@/lib/server/share-secret'
+import { DEFAULT_QUOTATION_COMPANY } from '@/lib/documents/quotation-html'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -107,6 +111,13 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
 
   const items = (invoice.items as ItemWithHsn[]) ?? []
 
+  // The customer's link (WhatsApp / copy). Empty when the server has no signing secret.
+  const secret = shareSecret()
+  const sharePath = secret ? invoiceSharePath(id, secret) : null
+  const sharePhone =
+    storedBilledTo?.phone || customer?.phone || (invoice as any).lead?.phone || null
+  const shareName = storedBilledTo?.name?.trim() || customer?.name || (invoice as any).lead?.name || null
+
   return (
     <div className="max-w-5xl mx-auto space-y-6">
       <PageHeader
@@ -133,6 +144,15 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
               <Printer className="w-3.5 h-3.5" />
               Print
             </Link>
+            <DocumentShare
+              kind="invoice"
+              documentUrl={`/api/invoices/${id}/pdf`}
+              sharePath={sharePath}
+              whatsappTo={whatsappNumber(sharePhone)}
+              customerName={shareName}
+              number={invoice.invoice_no}
+              companyName={DEFAULT_QUOTATION_COMPANY.name}
+            />
             <Link
               href={`/invoices/${id}/edit`}
               className="flex items-center gap-2 px-3 py-1.5 text-sm font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors text-zinc-700 dark:text-zinc-300"

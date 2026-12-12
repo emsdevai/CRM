@@ -1,15 +1,16 @@
 // =============================================================================
 // Share links for customers.
 //
-// A quotation is only visible to signed-in staff. To send one to a customer
-// (WhatsApp, e-mail) the app makes a short link that carries a signature:
+// Quotations and invoices are only visible to signed-in staff. To send one to a
+// customer (WhatsApp, e-mail) the app makes a short link that carries a signature:
 //
-//     /q/<34 characters>
+//     /q/<34 characters>   a quotation
+//     /i/<34 characters>   an invoice
 //
-// The first 22 characters are the quotation's id, the last 12 are an HMAC of it
-// made with a secret only the server knows, so a link cannot be guessed or
-// altered to open another customer's quotation. Nothing is stored; rotating the
-// secret cancels every link at once.
+// The first 22 characters are the document's id, the last 12 are an HMAC of it
+// (and of its kind) made with a secret only the server knows, so a link cannot
+// be guessed, altered to open another customer's document, or reused for the
+// other kind. Nothing is stored; rotating the secret cancels every link at once.
 //
 // Links sent before the short form existed look like /q/<id>?t=<signature>
 // and keep working.
@@ -17,7 +18,7 @@
 
 import { createHmac, timingSafeEqual } from 'node:crypto'
 
-export type ShareKind = 'quotation'
+export type ShareKind = 'quotation' | 'invoice'
 
 export function signShare(kind: ShareKind, id: string, secret: string): string {
   return createHmac('sha256', secret).update(`share:v1:${kind}:${id}`).digest('base64url')
@@ -74,6 +75,16 @@ export function quotationSharePath(id: string, secret: string): string {
 /** Path of the page that hands the customer the quotation as a PDF file. */
 export function quotationSharePdfPath(id: string, secret: string): string {
   return `${quotationSharePath(id, secret)}/pdf`
+}
+
+/** Path of the customer's view of an invoice. */
+export function invoiceSharePath(id: string, secret: string): string {
+  return `/i/${shareCode('invoice', id, secret)}`
+}
+
+/** Path of the page that hands the customer the invoice as a PDF file. */
+export function invoiceSharePdfPath(id: string, secret: string): string {
+  return `${invoiceSharePath(id, secret)}/pdf`
 }
 
 // Kept here for existing imports; the WhatsApp helpers live in lib/whatsapp.
