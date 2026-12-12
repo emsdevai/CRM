@@ -21,6 +21,8 @@ import type { Lead, Profile } from '@/lib/types/database'
 import type { LeadFormValues } from '@/lib/validations'
 import { cn } from '@/lib/utils'
 import { createClient } from '@/lib/supabase/client'
+import { LeadVoiceFill } from '@/components/leads/lead-voice-fill'
+import type { LeadDraft } from '@/lib/ai/lead-draft'
 
 // Make source required in the form (DB allows null but UX enforces selection)
 const leadFormSchema = leadSchema.extend({
@@ -162,6 +164,31 @@ export function LeadForm({
         : 'border-zinc-300',
     )
 
+  // Details picked out of what the salesperson said. Only the fields that were
+  // found are set, so anything already typed stays as it is.
+  function applyDraft(draft: LeadDraft) {
+    const options = { shouldDirty: true, shouldValidate: true } as const
+    if (draft.name) setValue('name', draft.name, options)
+    if (draft.phone) setValue('phone', draft.phone, options)
+    if (draft.email) setValue('email', draft.email, options)
+    if (draft.city) setValue('city', draft.city, options)
+    if (draft.state) setValue('state', draft.state, options)
+    if (draft.address) setValue('address', draft.address, options)
+    if (draft.source) setValue('source', draft.source, options)
+    if (draft.estimated_value) setValue('estimated_value', draft.estimated_value, options)
+    if (draft.interested_categories?.length) {
+      setValue(
+        'interested_categories',
+        [...new Set([...selectedCategories, ...draft.interested_categories])],
+        options,
+      )
+    }
+    if (draft.notes) {
+      const existing = (watch('notes') ?? '').trim()
+      setValue('notes', existing ? `${existing}\n${draft.notes}` : draft.notes, options)
+    }
+  }
+
   const lbl = 'block text-sm font-medium text-zinc-700 mb-1'
   const err = (msg?: string) =>
     msg ? <p className="mt-1 text-xs text-red-600">{msg}</p> : null
@@ -174,6 +201,9 @@ export function LeadForm({
 
   return (
     <form onSubmit={handleSubmit(onValid)} className="space-y-6">
+
+      {/* ── Fill from voice or text (new leads only) ───────────────────────── */}
+      {!lead && <LeadVoiceFill onFill={applyDraft} />}
 
       {/* ── Basic Info ─────────────────────────────────────────────────────── */}
       <div>
