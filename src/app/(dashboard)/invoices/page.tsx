@@ -6,6 +6,8 @@ import { getInvoices, getInvoiceStats } from '@/lib/actions/invoices'
 import { PageHeader } from '@/components/shared/page-header'
 import { PaymentBadge } from '@/components/shared/status-badge'
 import { InvoiceAdminActions } from '@/components/invoices/invoice-admin-actions'
+import { DeliveryStatusBadge, DueLabel } from '@/components/deliveries/delivery-badge'
+import { todayIST } from '@/lib/utils/dates'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import type { PaymentStatus } from '@/lib/types/database'
 
@@ -53,6 +55,7 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
   const invoices = invoicesResult.data ?? []
   const totalCount = invoicesResult.count ?? 0
   const stats = statsResult.data
+  const today = todayIST()
 
   return (
     <div className="space-y-6">
@@ -146,7 +149,7 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
       ) : (
         <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 overflow-hidden bg-white dark:bg-zinc-900">
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[700px]">
+            <table className="w-full min-w-[820px]">
               <thead>
                 <tr className="border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/50 dark:bg-zinc-800/30">
                   <th className="px-4 py-3 text-left text-xs font-medium text-zinc-500">Invoice #</th>
@@ -155,6 +158,7 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                   <th className="px-4 py-3 text-right text-xs font-medium text-zinc-500">Items</th>
                   <th className="px-4 py-3 text-right text-xs font-medium text-zinc-500">Grand Total</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-zinc-500">Payment</th>
+                  <th className="px-4 py-3 text-left text-xs font-medium text-zinc-500">Delivery</th>
                   <th className="px-4 py-3 text-left text-xs font-medium text-zinc-500">Salesperson</th>
                   <th className="px-4 py-3 text-right text-xs font-medium text-zinc-500">Actions</th>
                 </tr>
@@ -166,6 +170,8 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                   invoice_date: string
                   grand_total: number | null
                   payment_status: PaymentStatus
+                  delivery_status?: string
+                  expected_delivery_date?: string | null
                   customer: { id: string; name: string } | null
                   salesperson: { id: string; name: string | null } | null
                   items?: { id: string }[]
@@ -210,6 +216,20 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
                     </td>
                     <td className="px-4 py-3">
                       <PaymentBadge status={inv.payment_status} />
+                    </td>
+                    <td className="px-4 py-3">
+                      {inv.delivery_status ? (
+                        <div className="flex flex-col items-start gap-0.5">
+                          <DeliveryStatusBadge status={inv.delivery_status} />
+                          <DueLabel
+                            status={inv.delivery_status}
+                            expectedDate={inv.expected_delivery_date ?? null}
+                            today={today}
+                          />
+                        </div>
+                      ) : (
+                        <span className="text-sm text-zinc-400">—</span>
+                      )}
                     </td>
                     <td className="px-4 py-3">
                       <span className="text-sm text-zinc-600 dark:text-zinc-400">

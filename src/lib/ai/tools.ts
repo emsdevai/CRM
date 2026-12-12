@@ -1,0 +1,865 @@
+import 'server-only'
+
+import type Anthropic from '@anthropic-ai/sdk'
+import { z } from 'zod'
+import { LEAD_STAGES, PAYMENT_STATUSES, QUOTATION_STAGES } from '@/lib/constants'
+import { DELIVERY_STATUSES, daysUntilDue, getDeliveryBucket } from '@/lib/delivery'
+import { quotationLabel } from '@/lib/quotation'
+import type { SessionContext } from '@/lib/server/context'
+import { fetchDeliveries, fetchDeliverySummary, type DeliveryRow } from '@/lib/server/deliveries'
+import {
+  addDays,
+  daysBetween,
+  istDayStart,
+  startOfFinancialYear,
+  startOfMonth,
+  toISTDate,
+  todayIST,
+} from '@/lib/utils/dates'
+
+// =============================================================================
+// Tools the CRM assistant can call.
+//
+// Rules every tool follows:
+//   • READ-ONLY. The assistant can never change data.
+//   • Runs on the caller's own Supabase session, so Row Level Security applies,
+//     and additionally filters by `ctx.scopeIds` (own / team / everything).
+//   • Input is validated with zod before anything touches the database.
+//   • Output is small, flat JSON — amounts in rupees, dates as YYYY-MM-DD (India).
+//   • Product cost and margin are never returned to salespersons.
+// =============================================================================
+
+type Row = Record<string, any>
+
+const MAX_ROWS = 50
+const PAGE_SIZE = 1000
+const MAX_SCAN_ROWS = 10_000
+
+const dateField = (description: string) =>
+  z
+    .string()
+    .regex(/^\d{4}-\d{2}-\d{2}$/, 'Use YYYY-MM-DD')
+    .describe(`${description} Format YYYY-MM-DD, India time.`)
+
+const limitField = z
+  .number()
+  .int()
+  .min(1)
+  .max(MAX_ROWS)
+  .optional()
+  .describe(`Maximum rows to return (default 20, max ${MAX_ROWS}).`)
+
+const textField = (description: string) => z.string().trim().min(1).max(80).describe(description)
+
+/**
+ * PostgREST treats , ( ) " \ as filter syntax and % * as wildcards. Each one becomes
+ * `_` (match any single character), so free text can never change the filter, yet
+ * a name like "Sharma, R. (Hiran Magri)" still matches itself.
+ */
+function likePattern(input: string): string {
+  return `%${input.trim().replace(/[,()%*\\"]/g, '_')}%`
+}
+
+const round = (value: number) => Math.round(value * 100) / 100
+
+/** Half-open UTC range covering India calendar days [from, to]. */
+function dayRange(from?: string, to?: string) {
+  return {
+    gte: from ? istDayStart(from) : undefined,
+    lt: to ? istDayStart(addDays(to, 1)) : undefined,
+  }
+}
+
+/** Reads every matching row in pages (PostgREST caps one response at 1000 rows). */
+async function fetchAll(
+  build: () => any,
+): Promise<{ rows: Row[]; truncated: boolean; error: string | null }> {
+  const rows: Row[] = []
+  for (let from = 0; from < MAX_SCAN_ROWS; from += PAGE_SIZE) {
+    const { data, error } = await build().range(from, from + PAGE_SIZE - 1)
+    if (error) return { rows, truncated: false, error: error.message }
+    rows.push(...((data ?? []) as Row[]))
+    if (!data || data.length < PAGE_SIZE) return { rows, truncated: false, error: null }
+  }
+  return { rows, truncated: true, error: null }
+}
+
+async function customerIdsByName(ctx: SessionContext, name: string): Promise<string[]> {
+  const pattern = likePattern(name)
+  const { data } = await ctx.supabase
+    .from('customers')
+    .select('id')
+    .or(`name.ilike.${pattern},phone.ilike.${pattern},customer_number.ilike.${pattern}`)
+    .limit(50)
+  return ((data ?? []) as Row[]).map((row) => row.id as string)
+}
+
+function shapeDelivery(row: DeliveryRow, today: string) {
+  return {
+    invoice_no: row.invoice_no,
+    customer: row.customer?.name ?? null,
+    customer_phone: row.customer?.phone ?? null,
+    city: row.customer?.city ?? null,
+    items: row.items.map((item) => `${item.qty ?? 1} x ${item.name ?? 'Item'}`),
+    ordered_on: toISTDate(row.invoice_date),
+    expected_delivery_date: row.expected_delivery_date,
+    days_until_due:
+      row.delivery_status !== 'Delivered' && row.expected_delivery_date
+        ? daysUntilDue(row.expected_delivery_date, today)
+        : null,
+    urgency: getDeliveryBucket(row, today),
+    delivery_status: row.delivery_status,
+    delivered_on: row.delivered_at ? toISTDate(row.delivered_at) : null,
+    delivery_notes: row.delivery_notes,
+    payment_status: row.payment_status,
+    amount: row.grand_total ?? 0,
+    salesperson: row.salesperson?.name ?? null,
+    link: `/invoices/${row.id}`,
+  }
+}
+
+// -----------------------------------------------------------------------------
+// Tool implementations
+// -----------------------------------------------------------------------------
+
+interface AssistantTool<Schema extends z.ZodType> {
+  name: string
+  /** Shown to the user while the tool runs. */
+  label: string
+  description: string
+  schema: Schema
+  run: (ctx: SessionContext, input: z.output<Schema>) => Promise<unknown>
+}
+
+function defineTool<Schema extends z.ZodType>(tool: AssistantTool<Schema>): AssistantTool<Schema> {
+  return tool
+}
+
+const getBusinessOverview = defineTool({
+  name: 'get_business_overview',
+  label: 'Looking at the business overview',
+  description:
+    "One-call snapshot of the business right now: delivery counts (overdue / today / this week / upcoming) with the most urgent orders, revenue this month vs last month and this financial year, outstanding payments, open quotations by stage, lead pipeline by stage, and low-stock count. Use for general questions like 'how is business', 'what needs attention today', or 'give me the statistics'.",
+  schema: z.object({}).strict(),
+  async run(ctx) {
+    const today = todayIST()
+    const monthStart = startOfMonth(today)
+    const lastMonthStart = startOfMonth(addDays(monthStart, -1))
+    const fyStart = startOfFinancialYear(today)
+
+    const scopeInvoices = (query: any) => (ctx.scopeIds ? query.in('salesperson_id', ctx.scopeIds) : query)
+
+    const [deliveries, unpaid, invoices, quotations, leads, products] = await Promise.all([
+      fetchDeliverySummary(ctx),
+      fetchAll(() =>
+        scopeInvoices(
+          ctx.supabase
+            .from('invoices')
+            .select('grand_total, payment_status')
+            .neq('payment_status', 'Paid')
+            .order('invoice_date', { ascending: true }),
+        ),
+      ),
+      fetchAll(() =>
+        scopeInvoices(
+          ctx.supabase
+            .from('invoices')
+            .select('grand_total, payment_status, invoice_date')
+            .gte('invoice_date', istDayStart(fyStart < lastMonthStart ? fyStart : lastMonthStart))
+            .order('invoice_date', { ascending: true }),
+        ),
+      ),
+      fetchAll(() => {
+        const query = ctx.supabase
+          .from('quotations')
+          .select('stage, grand_total')
+          .in('stage', ['Draft', 'Pending Approval', 'Sent'])
+          .order('created_at', { ascending: true })
+        return ctx.scopeIds ? query.in('created_by', ctx.scopeIds) : query
+      }),
+      fetchAll(() => {
+        const query = ctx.supabase.from('leads').select('stage').order('created_at', { ascending: true })
+        return ctx.scopeIds ? query.in('assigned_to', ctx.scopeIds) : query
+      }),
+      ctx.profile.role === 'salesperson'
+        ? Promise.resolve({ rows: [] as Row[], truncated: false, error: null })
+        : fetchAll(() => ctx.supabase.from('products').select('stock, reorder_level').order('id')),
+    ])
+
+    const sumBetween = (from: string, toExclusive: string) => {
+      const lower = istDayStart(from)
+      const upper = istDayStart(toExclusive)
+      let revenue = 0
+      let count = 0
+      for (const inv of invoices.rows) {
+        const at = new Date(inv.invoice_date).toISOString()
+        if (at >= lower && at < upper) {
+          revenue += inv.grand_total ?? 0
+          count += 1
+        }
+      }
+      return { revenue: round(revenue), invoices: count }
+    }
+
+    const tomorrow = addDays(today, 1)
+    const byStage = (rows: Row[]) =>
+      rows.reduce<Record<string, number>>((acc, row) => {
+        acc[row.stage] = (acc[row.stage] ?? 0) + 1
+        return acc
+      }, {})
+
+    return {
+      today,
+      scope:
+        ctx.profile.role === 'admin'
+          ? 'whole company'
+          : ctx.profile.role === 'manager'
+            ? 'you and your team'
+            : 'your own records',
+      deliveries: deliveries.setupRequired
+        ? { note: 'Delivery tracking is not set up yet (database migration 0015 pending).' }
+        : {
+            overdue: deliveries.counts.overdue,
+            due_today: deliveries.counts.today,
+            due_later_this_week: deliveries.counts.this_week,
+            upcoming_after_this_week: deliveries.counts.later,
+            no_date_set: deliveries.counts.unscheduled,
+            delivered_this_month: deliveries.counts.deliveredThisMonth,
+            most_urgent: deliveries.open.slice(0, 8).map((row) => shapeDelivery(row, today)),
+          },
+      sales: {
+        this_month: sumBetween(monthStart, tomorrow),
+        last_month: sumBetween(lastMonthStart, monthStart),
+        financial_year_to_date: { from: fyStart, ...sumBetween(fyStart, tomorrow) },
+      },
+      outstanding_payments: {
+        invoices: unpaid.rows.length,
+        pending: unpaid.rows.filter((inv) => inv.payment_status === 'Pending').length,
+        partially_paid: unpaid.rows.filter((inv) => inv.payment_status === 'Partially Paid').length,
+        amount: round(unpaid.rows.reduce((sum, inv) => sum + (inv.grand_total ?? 0), 0)),
+        note: 'Invoices not fully paid. For partly paid invoices the amount already received is not recorded, so this is the full invoice value.',
+      },
+      open_quotations: {
+        by_stage: byStage(quotations.rows),
+        total_value: round(quotations.rows.reduce((sum, q) => sum + (q.grand_total ?? 0), 0)),
+      },
+      leads_by_stage: byStage(leads.rows),
+      ...(ctx.profile.role === 'salesperson'
+        ? {}
+        : {
+            products_at_or_below_reorder_level: products.rows.filter(
+              (p) => (p.stock ?? 0) <= (p.reorder_level ?? 0),
+            ).length,
+          }),
+      warnings: [invoices.error, unpaid.error, quotations.error, leads.error, products.error, deliveries.error].filter(Boolean),
+    }
+  },
+})
+
+const getDeliveries = defineTool({
+  name: 'get_deliveries',
+  label: 'Checking deliveries',
+  description:
+    "Lists customer orders with their delivery status and due dates. Use for anything about deliveries: what is due today / this week / this month, what is overdue or delayed, what was delivered, when a customer's order is due. `days_until_due` is negative when an order is late. Combine `due_from`/`due_to` for a period (for 'this week' pass Monday to Sunday).",
+  schema: z
+    .object({
+      show: z
+        .enum(['open', 'overdue', 'delivered', 'all'])
+        .optional()
+        .describe(
+          "open = not yet delivered (default); overdue = not delivered and past the due date; delivered = completed; all = everything.",
+        ),
+      due_from: dateField('Earliest expected delivery date (inclusive).').optional(),
+      due_to: dateField('Latest expected delivery date (inclusive).').optional(),
+      delivered_since: dateField("Only with show='delivered': delivered on or after this date.").optional(),
+      delivery_status: z.enum(DELIVERY_STATUSES).optional().describe('Only orders in this exact stage.'),
+      customer: textField('Customer name, phone or customer number to filter by.').optional(),
+      limit: limitField,
+    })
+    .strict(),
+  async run(ctx, input) {
+    const today = todayIST()
+    const show = input.show ?? 'open'
+
+    let customerId: string | undefined
+    let customerIds: string[] | undefined
+    if (input.customer) {
+      customerIds = await customerIdsByName(ctx, input.customer)
+      if (customerIds.length === 0) return { today, count: 0, deliveries: [], note: `No customer matches "${input.customer}".` }
+      if (customerIds.length === 1) customerId = customerIds[0]
+    }
+
+    const result = await fetchDeliveries(ctx, {
+      scope: show === 'overdue' ? 'open' : show,
+      dueFrom: input.due_from,
+      dueTo: input.due_to,
+      dueBefore: show === 'overdue' ? today : undefined,
+      deliveredSince: show === 'delivered' ? input.delivered_since : undefined,
+      customerId,
+      limit: 500,
+    })
+
+    if (result.setupRequired) {
+      return { error: 'Delivery tracking is not set up yet. An admin must run database migration 0015 first.' }
+    }
+    if (result.error) return { error: result.error }
+
+    let rows = result.data
+    if (customerIds && !customerId) {
+      const wanted = new Set(customerIds)
+      rows = rows.filter((row) => row.customer && wanted.has(row.customer.id))
+    }
+    if (input.delivery_status) rows = rows.filter((row) => row.delivery_status === input.delivery_status)
+
+    const limit = input.limit ?? 20
+    return {
+      today,
+      count: rows.length,
+      total_value: round(rows.reduce((sum, row) => sum + (row.grand_total ?? 0), 0)),
+      showing: Math.min(rows.length, limit),
+      deliveries: rows.slice(0, limit).map((row) => shapeDelivery(row, today)),
+    }
+  },
+})
+
+const getSalesSummary = defineTool({
+  name: 'get_sales_summary',
+  label: 'Adding up sales',
+  description:
+    'Totals invoiced sales for a date range: revenue (invoice grand totals incl. GST), number of invoices, average invoice value and payment-status split. Optionally break the total down by day, month, salesperson, customer, product or category. Use for revenue, sales, best sellers, top customers and team performance questions.',
+  schema: z
+    .object({
+      date_from: dateField('First invoice date to include.'),
+      date_to: dateField('Last invoice date to include.'),
+      group_by: z
+        .enum(['none', 'day', 'month', 'salesperson', 'customer', 'product', 'category'])
+        .optional()
+        .describe('Breakdown dimension (default none).'),
+      top: z.number().int().min(1).max(MAX_ROWS).optional().describe('How many groups to return, largest first (default 10).'),
+    })
+    .strict(),
+  async run(ctx, input) {
+    if (input.date_from > input.date_to) return { error: 'date_from must be on or before date_to.' }
+    const groupBy = input.group_by ?? 'none'
+    const range = dayRange(input.date_from, input.date_to)
+    const needsItems = groupBy === 'product' || groupBy === 'category'
+
+    const select = needsItems
+      ? 'id, grand_total, payment_status, invoice_date, items:invoice_items(name, qty, line_total, product:products(category))'
+      : 'id, grand_total, payment_status, invoice_date, customer:customers(name), salesperson:profiles!invoices_salesperson_id_fkey(name)'
+
+    const { rows, truncated, error } = await fetchAll(() => {
+      const query = ctx.supabase
+        .from('invoices')
+        .select(select)
+        .gte('invoice_date', range.gte)
+        .lt('invoice_date', range.lt)
+        .order('invoice_date', { ascending: true })
+      return ctx.scopeIds ? query.in('salesperson_id', ctx.scopeIds) : query
+    })
+    if (error) return { error }
+
+    const revenue = rows.reduce((sum, inv) => sum + (inv.grand_total ?? 0), 0)
+    const byPayment = rows.reduce<Record<string, { invoices: number; amount: number }>>((acc, inv) => {
+      const key = inv.payment_status ?? 'Unknown'
+      acc[key] = acc[key] ?? { invoices: 0, amount: 0 }
+      acc[key].invoices += 1
+      acc[key].amount = round(acc[key].amount + (inv.grand_total ?? 0))
+      return acc
+    }, {})
+
+    const groups = new Map<string, { amount: number; invoices: number; units: number }>()
+    const add = (key: string, amount: number, units = 0, invoices = 1) => {
+      const group = groups.get(key) ?? { amount: 0, invoices: 0, units: 0 }
+      group.amount += amount
+      group.invoices += invoices
+      group.units += units
+      groups.set(key, group)
+    }
+
+    for (const inv of rows) {
+      const day = toISTDate(inv.invoice_date)
+      if (groupBy === 'day') add(day, inv.grand_total ?? 0)
+      else if (groupBy === 'month') add(day.slice(0, 7), inv.grand_total ?? 0)
+      else if (groupBy === 'salesperson') add(inv.salesperson?.name ?? 'Unassigned', inv.grand_total ?? 0)
+      else if (groupBy === 'customer') add(inv.customer?.name ?? 'Unknown customer', inv.grand_total ?? 0)
+      else if (needsItems) {
+        for (const item of (inv.items ?? []) as Row[]) {
+          const key = groupBy === 'product' ? (item.name ?? 'Unnamed item') : (item.product?.category ?? 'Uncategorised / custom')
+          add(key, item.line_total ?? 0, item.qty ?? 0, 0)
+        }
+      }
+    }
+
+    const chronological = groupBy === 'day' || groupBy === 'month'
+    const breakdown = Array.from(groups.entries())
+      .sort(([keyA, a], [keyB, b]) => (chronological ? keyA.localeCompare(keyB) : b.amount - a.amount))
+      .map(([key, group]) => ({
+        [groupBy]: key,
+        amount: round(group.amount),
+        ...(needsItems ? { units_sold: group.units } : { invoices: group.invoices }),
+      }))
+
+    return {
+      period: { from: input.date_from, to: input.date_to },
+      revenue: round(revenue),
+      invoices: rows.length,
+      average_invoice_value: rows.length ? round(revenue / rows.length) : 0,
+      by_payment_status: byPayment,
+      ...(groupBy === 'none'
+        ? {}
+        : {
+            breakdown: chronological ? breakdown.slice(0, 62) : breakdown.slice(0, input.top ?? 10),
+            breakdown_note: needsItems
+              ? 'Item amounts are line totals; freight and card charges are not included, so they can add up to slightly less than revenue.'
+              : undefined,
+          }),
+      ...(truncated ? { warning: `Only the first ${MAX_SCAN_ROWS} invoices were counted. Narrow the date range.` } : {}),
+    }
+  },
+})
+
+const searchInvoices = defineTool({
+  name: 'search_invoices',
+  label: 'Looking up invoices',
+  description:
+    'Finds invoices (confirmed orders) by number, customer, payment status or date. Returns amount, payment status, delivery status and items. Use for pending payments, a specific invoice, or what a customer ordered.',
+  schema: z
+    .object({
+      invoice_no: textField('Full or partial invoice number, e.g. "JB/2026/1042" or "1042".').optional(),
+      customer: textField('Customer name, phone or customer number.').optional(),
+      payment_status: z.enum(PAYMENT_STATUSES).optional(),
+      unpaid_only: z.boolean().optional().describe('true = only invoices that are Pending or Partially Paid.'),
+      date_from: dateField('Earliest invoice date.').optional(),
+      date_to: dateField('Latest invoice date.').optional(),
+      sort: z.enum(['newest', 'oldest', 'largest']).optional().describe('Default newest.'),
+      limit: limitField,
+    })
+    .strict(),
+  async run(ctx, input) {
+    const limit = input.limit ?? 20
+    const range = dayRange(input.date_from, input.date_to)
+
+    let query = ctx.supabase
+      .from('invoices')
+      .select(
+        '*, customer:customers(name, phone, city), salesperson:profiles!invoices_salesperson_id_fkey(name), items:invoice_items(name, qty)',
+        { count: 'exact' },
+      )
+      .limit(limit)
+
+    if (ctx.scopeIds) query = query.in('salesperson_id', ctx.scopeIds)
+    if (input.invoice_no) query = query.ilike('invoice_no', likePattern(input.invoice_no))
+    if (input.payment_status) query = query.eq('payment_status', input.payment_status)
+    if (input.unpaid_only) query = query.neq('payment_status', 'Paid')
+    if (range.gte) query = query.gte('invoice_date', range.gte)
+    if (range.lt) query = query.lt('invoice_date', range.lt)
+    if (input.customer) {
+      const ids = await customerIdsByName(ctx, input.customer)
+      if (ids.length === 0) return { count: 0, invoices: [], note: `No customer matches "${input.customer}".` }
+      query = query.in('customer_id', ids)
+    }
+
+    query =
+      input.sort === 'largest'
+        ? query.order('grand_total', { ascending: false })
+        : query.order('invoice_date', { ascending: input.sort === 'oldest' })
+
+    const { data, count, error } = await query
+    if (error) return { error: error.message }
+
+    const today = todayIST()
+    return {
+      count: count ?? data?.length ?? 0,
+      showing: data?.length ?? 0,
+      invoices: ((data ?? []) as Row[]).map((inv) => ({
+        invoice_no: inv.invoice_no,
+        date: toISTDate(inv.invoice_date),
+        customer: inv.customer?.name ?? null,
+        customer_phone: inv.customer?.phone ?? null,
+        city: inv.customer?.city ?? null,
+        amount: inv.grand_total ?? 0,
+        payment_status: inv.payment_status,
+        payment_method: inv.payment_method ?? inv.payment_mode ?? null,
+        delivery_status: inv.delivery_status ?? null,
+        expected_delivery_date: inv.expected_delivery_date ?? null,
+        days_until_due:
+          inv.delivery_status && inv.delivery_status !== 'Delivered' && inv.expected_delivery_date
+            ? daysUntilDue(inv.expected_delivery_date, today)
+            : null,
+        items: ((inv.items ?? []) as Row[]).map((item) => `${item.qty ?? 1} x ${item.name ?? 'Item'}`),
+        salesperson: inv.salesperson?.name ?? null,
+        link: `/invoices/${inv.id}`,
+      })),
+    }
+  },
+})
+
+const searchQuotations = defineTool({
+  name: 'search_quotations',
+  label: 'Looking up quotations',
+  description:
+    'Finds quotations by number, stage, customer / lead name or date. Stages: Draft, Pending Approval, Sent, Converted (became an invoice), Rejected. Use for open quotes, quotes awaiting approval, quotes needing follow-up, and past quotations for a customer.',
+  schema: z
+    .object({
+      quote_no: textField('Full or partial quotation number, e.g. "57/26-27".').optional(),
+      stage: z.enum(QUOTATION_STAGES).optional(),
+      open_only: z.boolean().optional().describe('true = Draft, Pending Approval or Sent (not yet converted or rejected).'),
+      party: textField('Customer or lead name to filter by.').optional(),
+      date_from: dateField('Earliest creation date.').optional(),
+      date_to: dateField('Latest creation date.').optional(),
+      limit: limitField,
+    })
+    .strict(),
+  async run(ctx, input) {
+    const limit = input.limit ?? 20
+    const range = dayRange(input.date_from, input.date_to)
+
+    let query = ctx.supabase
+      .from('quotations')
+      .select(
+        '*, lead:leads(name, phone), customer:customers(name, phone), creator:profiles!quotations_created_by_fkey(name), items:quotation_items(name, qty)',
+        { count: 'exact' },
+      )
+      .order('created_at', { ascending: false })
+      .limit(limit)
+
+    if (ctx.scopeIds) query = query.in('created_by', ctx.scopeIds)
+    if (input.quote_no) query = query.ilike('quote_no', likePattern(input.quote_no))
+    if (input.stage) query = query.eq('stage', input.stage)
+    if (input.open_only) query = query.in('stage', ['Draft', 'Pending Approval', 'Sent'])
+    if (range.gte) query = query.gte('created_at', range.gte)
+    if (range.lt) query = query.lt('created_at', range.lt)
+
+    if (input.party) {
+      const pattern = likePattern(input.party)
+      const [customers, leads] = await Promise.all([
+        ctx.supabase.from('customers').select('id').ilike('name', pattern).limit(50),
+        ctx.supabase.from('leads').select('id').ilike('name', pattern).limit(50),
+      ])
+      const customerIds = ((customers.data ?? []) as Row[]).map((row) => row.id)
+      const leadIds = ((leads.data ?? []) as Row[]).map((row) => row.id)
+      if (customerIds.length === 0 && leadIds.length === 0) {
+        return { count: 0, quotations: [], note: `No customer or lead matches "${input.party}".` }
+      }
+      // ids are UUIDs from our own queries, so they are safe inside the or() filter
+      const clauses = [
+        customerIds.length ? `customer_id.in.(${customerIds.join(',')})` : null,
+        leadIds.length ? `lead_id.in.(${leadIds.join(',')})` : null,
+      ].filter(Boolean)
+      query = query.or(clauses.join(','))
+    }
+
+    const { data, count, error } = await query
+    if (error) return { error: error.message }
+
+    const today = todayIST()
+    return {
+      count: count ?? data?.length ?? 0,
+      showing: data?.length ?? 0,
+      quotations: ((data ?? []) as Row[]).map((q) => ({
+        quote_no: quotationLabel(q as { id: string }),
+        title: q.title ?? null,
+        stage: q.stage,
+        party: q.customer?.name ?? q.lead?.name ?? null,
+        phone: q.customer?.phone ?? q.lead?.phone ?? null,
+        amount: q.grand_total ?? 0,
+        created_on: toISTDate(q.created_at),
+        days_since_last_update: daysBetween(toISTDate(q.updated_at ?? q.created_at), today),
+        items: ((q.items ?? []) as Row[]).map((item) => `${item.qty ?? 1} x ${item.name ?? 'Item'}`),
+        created_by: q.creator?.name ?? null,
+        link: `/quotations/${q.id}`,
+      })),
+    }
+  },
+})
+
+const searchCustomers = defineTool({
+  name: 'search_customers',
+  label: 'Looking up customers',
+  description:
+    'Finds customers by name, phone, city or customer number, or lists top customers by lifetime spend. For one customer it also returns their recent orders with delivery status.',
+  schema: z
+    .object({
+      query: textField('Name, phone, city or customer number.').optional(),
+      sort: z.enum(['top_spenders', 'newest', 'name']).optional().describe('Default: top_spenders.'),
+      limit: limitField,
+    })
+    .strict(),
+  async run(ctx, input) {
+    const limit = input.limit ?? 10
+    let query = ctx.supabase
+      .from('customers')
+      .select('id, customer_number, name, phone, city, state, total_spent, created_at', { count: 'exact' })
+      .limit(limit)
+
+    if (input.query) {
+      const pattern = likePattern(input.query)
+      query = query.or(
+        `name.ilike.${pattern},phone.ilike.${pattern},city.ilike.${pattern},customer_number.ilike.${pattern}`,
+      )
+    }
+    query =
+      input.sort === 'newest'
+        ? query.order('created_at', { ascending: false })
+        : input.sort === 'name'
+          ? query.order('name', { ascending: true })
+          : query.order('total_spent', { ascending: false })
+
+    const { data, count, error } = await query
+    if (error) return { error: error.message }
+    const customers = (data ?? []) as Row[]
+
+    // A narrow match is usually "tell me about this customer" — include their orders.
+    const orders = new Map<string, Row[]>()
+    if (customers.length > 0 && customers.length <= 3) {
+      let invoiceQuery = ctx.supabase
+        .from('invoices')
+        .select('*, items:invoice_items(name, qty)')
+        .in('customer_id', customers.map((c) => c.id))
+        .order('invoice_date', { ascending: false })
+        .limit(30)
+      if (ctx.scopeIds) invoiceQuery = invoiceQuery.in('salesperson_id', ctx.scopeIds)
+      const { data: invoices } = await invoiceQuery
+      for (const inv of (invoices ?? []) as Row[]) {
+        orders.set(inv.customer_id, [...(orders.get(inv.customer_id) ?? []), inv])
+      }
+    }
+
+    return {
+      count: count ?? customers.length,
+      showing: customers.length,
+      customers: customers.map((c) => ({
+        customer_number: c.customer_number,
+        name: c.name,
+        phone: c.phone,
+        city: c.city,
+        lifetime_spend: c.total_spent ?? 0,
+        customer_since: toISTDate(c.created_at),
+        link: `/customers/${c.id}`,
+        ...(orders.has(c.id)
+          ? {
+              recent_orders: (orders.get(c.id) ?? []).slice(0, 10).map((inv) => ({
+                invoice_no: inv.invoice_no,
+                date: toISTDate(inv.invoice_date),
+                amount: inv.grand_total ?? 0,
+                payment_status: inv.payment_status,
+                delivery_status: inv.delivery_status ?? null,
+                expected_delivery_date: inv.expected_delivery_date ?? null,
+                items: ((inv.items ?? []) as Row[]).map((item) => `${item.qty ?? 1} x ${item.name ?? 'Item'}`),
+              })),
+            }
+          : {}),
+      })),
+    }
+  },
+})
+
+const searchLeads = defineTool({
+  name: 'search_leads',
+  label: 'Looking up leads',
+  description:
+    'Finds sales leads (enquiries) by name / phone, pipeline stage, source or creation date, with a count per stage for the same filters. Stages: New, Contacted, Qualified, Quotation Sent, Negotiation, Won, Lost.',
+  schema: z
+    .object({
+      query: textField('Lead name or phone.').optional(),
+      stage: z.enum(LEAD_STAGES).optional(),
+      active_only: z.boolean().optional().describe('true = exclude Won and Lost.'),
+      source: textField('Lead source, e.g. Walk-in, Referral, WhatsApp.').optional(),
+      created_from: dateField('Earliest creation date.').optional(),
+      created_to: dateField('Latest creation date.').optional(),
+      limit: limitField,
+    })
+    .strict(),
+  async run(ctx, input) {
+    const limit = input.limit ?? 20
+    const range = dayRange(input.created_from, input.created_to)
+
+    const build = (select: string) => {
+      let query: any = ctx.supabase.from('leads').select(select).order('created_at', { ascending: false })
+      if (ctx.scopeIds) query = query.in('assigned_to', ctx.scopeIds)
+      if (input.query) {
+        const pattern = likePattern(input.query)
+        query = query.or(`name.ilike.${pattern},phone.ilike.${pattern}`)
+      }
+      if (input.stage) query = query.eq('stage', input.stage)
+      if (input.active_only) query = query.not('stage', 'in', '("Won","Lost")')
+      if (input.source) query = query.ilike('source', likePattern(input.source))
+      if (range.gte) query = query.gte('created_at', range.gte)
+      if (range.lt) query = query.lt('created_at', range.lt)
+      return query
+    }
+
+    const [list, stages] = await Promise.all([
+      build(
+        'id, name, phone, city, stage, source, estimated_value, interested_categories, created_at, updated_at, assignee:profiles!leads_assigned_to_fkey(name)',
+      ).limit(limit),
+      fetchAll(() => build('stage, estimated_value')),
+    ])
+    if (list.error) return { error: list.error.message }
+
+    const byStage = stages.rows.reduce<Record<string, { leads: number; estimated_value: number }>>((acc, lead) => {
+      acc[lead.stage] = acc[lead.stage] ?? { leads: 0, estimated_value: 0 }
+      acc[lead.stage].leads += 1
+      acc[lead.stage].estimated_value = round(acc[lead.stage].estimated_value + (lead.estimated_value ?? 0))
+      return acc
+    }, {})
+
+    return {
+      count: stages.rows.length,
+      by_stage: byStage,
+      showing: list.data?.length ?? 0,
+      leads: ((list.data ?? []) as Row[]).map((lead) => ({
+        name: lead.name,
+        phone: lead.phone,
+        city: lead.city,
+        stage: lead.stage,
+        source: lead.source,
+        estimated_value: lead.estimated_value,
+        interested_in: lead.interested_categories ?? [],
+        created_on: toISTDate(lead.created_at),
+        last_updated_on: toISTDate(lead.updated_at ?? lead.created_at),
+        assigned_to: lead.assignee?.name ?? null,
+        link: `/leads/${lead.id}`,
+      })),
+    }
+  },
+})
+
+const searchProducts = defineTool({
+  name: 'search_products',
+  label: 'Checking inventory',
+  description:
+    'Finds products by name, SKU or category with price and stock on hand; can list low-stock items or best sellers. Use for stock availability, prices, and reorder questions.',
+  schema: z
+    .object({
+      query: textField('Product name or SKU.').optional(),
+      category: textField('Category, e.g. Office, Living Room, Bedroom.').optional(),
+      low_stock_only: z.boolean().optional().describe('true = only products at or below their reorder level.'),
+      sort: z.enum(['best_selling', 'lowest_stock', 'name', 'price_high', 'price_low']).optional().describe('Default: best_selling.'),
+      limit: limitField,
+    })
+    .strict(),
+  async run(ctx, input) {
+    const limit = input.limit ?? 20
+    // Cost and margin are confidential to salespersons — never select them for that role.
+    const canSeeCost = ctx.profile.role !== 'salesperson'
+    const columns = `id, sku, name, category, subcategory, family, price, stock, reorder_level, sold_count${canSeeCost ? ', cost, margin_pct' : ''}`
+
+    let query: any = ctx.supabase.from('products').select(columns)
+    if (input.query) {
+      const pattern = likePattern(input.query)
+      query = query.or(`name.ilike.${pattern},sku.ilike.${pattern}`)
+    }
+    if (input.category) query = query.ilike('category', likePattern(input.category))
+
+    const sort = input.low_stock_only && !input.sort ? 'lowest_stock' : (input.sort ?? 'best_selling')
+    query =
+      sort === 'lowest_stock'
+        ? query.order('stock', { ascending: true })
+        : sort === 'name'
+          ? query.order('name', { ascending: true })
+          : sort === 'price_high'
+            ? query.order('price', { ascending: false })
+            : sort === 'price_low'
+              ? query.order('price', { ascending: true })
+              : query.order('sold_count', { ascending: false })
+
+    // "stock <= reorder_level" compares two columns, which PostgREST cannot filter on,
+    // so read a wider page and filter here.
+    const { data, error } = await query.limit(input.low_stock_only ? 1000 : limit)
+    if (error) return { error: error.message }
+
+    let products = (data ?? []) as Row[]
+    if (input.low_stock_only) products = products.filter((p) => (p.stock ?? 0) <= (p.reorder_level ?? 0))
+
+    return {
+      count: products.length,
+      showing: Math.min(products.length, limit),
+      products: products.slice(0, limit).map((p) => ({
+        sku: p.sku,
+        name: p.name,
+        category: p.category,
+        subcategory: p.subcategory,
+        material: p.family,
+        price: p.price,
+        stock: p.stock,
+        reorder_level: p.reorder_level,
+        stock_state: (p.stock ?? 0) <= 0 ? 'out of stock' : (p.stock ?? 0) <= (p.reorder_level ?? 0) ? 'low' : 'ok',
+        units_sold: p.sold_count,
+        ...(canSeeCost ? { cost: p.cost, margin_pct: p.margin_pct } : {}),
+        link: `/inventory/${p.id}`,
+      })),
+    }
+  },
+})
+
+// -----------------------------------------------------------------------------
+// Registry
+// -----------------------------------------------------------------------------
+
+const TOOLS = [
+  getBusinessOverview,
+  getDeliveries,
+  getSalesSummary,
+  searchInvoices,
+  searchQuotations,
+  searchCustomers,
+  searchLeads,
+  searchProducts,
+] as const
+
+const TOOLS_BY_NAME = new Map<string, AssistantTool<z.ZodType>>(
+  TOOLS.map((tool) => [tool.name, tool as unknown as AssistantTool<z.ZodType>]),
+)
+
+/** Tool definitions in the shape the Messages API expects. Order is fixed so the prompt prefix stays cacheable. */
+export const ASSISTANT_TOOL_DEFINITIONS: Anthropic.Tool[] = TOOLS.map((tool) => {
+  const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.schema, { io: 'input' }) as Record<string, unknown>
+  return {
+    name: tool.name,
+    description: tool.description,
+    input_schema: schema as Anthropic.Tool.InputSchema,
+    // Inputs stream as they are generated; we validate them ourselves below.
+    eager_input_streaming: true,
+  }
+})
+
+export function toolLabel(name: string): string {
+  return TOOLS_BY_NAME.get(name)?.label ?? 'Checking the CRM'
+}
+
+export interface ToolOutcome {
+  content: string
+  isError: boolean
+}
+
+/** Validates the model's input, runs the tool, and never throws. */
+export async function runAssistantTool(
+  ctx: SessionContext,
+  name: string,
+  rawInput: unknown,
+): Promise<ToolOutcome> {
+  const tool = TOOLS_BY_NAME.get(name)
+  if (!tool) return { content: JSON.stringify({ error: `Unknown tool "${name}".` }), isError: true }
+
+  const parsed = tool.schema.safeParse(rawInput ?? {})
+  if (!parsed.success) {
+    return {
+      content: JSON.stringify({
+        error: 'Invalid tool input.',
+        issues: parsed.error.issues.map((issue) => `${issue.path.join('.') || 'input'}: ${issue.message}`),
+      }),
+      isError: true,
+    }
+  }
+
+  try {
+    const result = await tool.run(ctx, parsed.data)
+    const isError = typeof result === 'object' && result !== null && 'error' in result
+    return { content: JSON.stringify(result), isError }
+  } catch (error) {
+    console.error(`[assistant] tool ${name} failed`, error)
+    return { content: JSON.stringify({ error: 'The lookup failed. Try again or narrow the question.' }), isError: true }
+  }
+}

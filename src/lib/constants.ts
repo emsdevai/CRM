@@ -37,6 +37,11 @@ export const NAV_ITEMS: NavItem[] = [
     icon:  'Receipt',
   },
   {
+    label: 'Deliveries',
+    href:  '/deliveries',
+    icon:  'Truck',
+  },
+  {
     label: 'Inventory',
     href:  '/inventory',
     icon:  'Package',

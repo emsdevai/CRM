@@ -249,14 +249,24 @@ export async function updateBusinessSettings(
 ): Promise<{ error: string | null }> {
   try {
     const { supabase, user } = await requireAdmin()
+
+    // Merge into the stored value so keys this form does not know about are kept.
+    const { data: existing, error: readError } = await supabase
+      .from('business_settings')
+      .select('value')
+      .eq('key', 'company')
+      .maybeSingle()
+    if (readError) return { error: readError.message }
+
+    const value = { ...((existing?.value as Record<string, unknown> | null) ?? {}), ...settings }
     const { error } = await supabase
       .from('business_settings')
-      .update({ value: settings, updated_by: user.id })
-      .eq('key', 'company')
+      .upsert({ key: 'company', value, updated_by: user.id }, { onConflict: 'key' })
 
     if (error) return { error: error.message }
     revalidatePath('/admin')
     revalidatePath('/invoices')
+    revalidatePath('/quotations')
     return { error: null }
   } catch (err: any) {
     return { error: err.message }

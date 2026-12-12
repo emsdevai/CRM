@@ -1,6 +1,6 @@
 import Link from 'next/link'
 import { notFound, redirect } from 'next/navigation'
-import { Download, Package, Pencil, Phone, Printer } from 'lucide-react'
+import { Download, Package, Pencil, Phone, Printer, Truck } from 'lucide-react'
 import Image from 'next/image'
 import { createClient } from '@/lib/supabase/server'
 import { getInvoiceById } from '@/lib/actions/invoices'
@@ -10,6 +10,10 @@ import { formatCurrency, formatDate } from '@/lib/utils'
 import { PaymentStatusUpdater } from '@/components/invoices/payment-status-updater'
 import { PaymentMethodUpdater } from '@/components/invoices/payment-method-updater'
 import { InvoiceAdminActions } from '@/components/invoices/invoice-admin-actions'
+import { DeliveryEditor } from '@/components/deliveries/delivery-editor'
+import { DeliveryStatusBadge, DueLabel } from '@/components/deliveries/delivery-badge'
+import { formatDay12, toISTDate, todayIST } from '@/lib/utils/dates'
+import { quotationLabel } from '@/lib/quotation'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -47,6 +51,13 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   const surchargeBase = cardSurchargePct > 0 ? itemsGrand * cardSurchargePct / 100 : 0
   const surchargeGst  = surchargeBase > 0 ? surchargeBase * 0.18 : 0
   const cardSurcharge = surchargeBase
+
+  // Delivery tracking (migration 0015). `undefined` means the columns do not exist yet.
+  const deliveryStatus: string | undefined = (invoice as any).delivery_status
+  const expectedDeliveryDate: string | null = (invoice as any).expected_delivery_date ?? null
+  const deliveredAt: string | null = (invoice as any).delivered_at ?? null
+  const deliveryNotes: string | null = (invoice as any).delivery_notes ?? null
+  const today = todayIST()
 
   // Stored address blocks (set via invoice edit) override live customer data
   const storedBilledTo: Record<string, string> | null = (invoice as any).billed_to ?? null
@@ -209,6 +220,41 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
             })()}
           </div>
         </div>
+
+        {/* Delivery (editable inline) */}
+        {deliveryStatus !== undefined && (
+          <div className="px-6 py-4 border-b border-zinc-100 dark:border-zinc-800 space-y-3">
+            <div className="flex items-center gap-3 flex-wrap">
+              <span className="flex items-center gap-1.5 text-sm font-medium text-zinc-600 dark:text-zinc-400">
+                <Truck className="w-4 h-4" aria-hidden="true" />
+                Delivery
+              </span>
+              <DeliveryStatusBadge status={deliveryStatus} className="text-sm px-3 py-1" />
+              {deliveryStatus === 'Delivered' ? (
+                deliveredAt && (
+                  <span className="text-sm text-emerald-700">
+                    Delivered on {formatDay12(toISTDate(deliveredAt))}
+                  </span>
+                )
+              ) : (
+                <>
+                  <span className="text-sm text-zinc-500">
+                    Expected{' '}
+                    {expectedDeliveryDate ? formatDay12(expectedDeliveryDate) : '— no date set'}
+                  </span>
+                  <DueLabel status={deliveryStatus} expectedDate={expectedDeliveryDate} today={today} className="text-sm" />
+                </>
+              )}
+            </div>
+            <DeliveryEditor
+              invoiceId={id}
+              status={deliveryStatus}
+              expectedDate={expectedDeliveryDate}
+              notes={deliveryNotes}
+              variant="full"
+            />
+          </div>
+        )}
 
         {/* Payment Status + Method (both editable inline) */}
         <div className="px-6 py-4 border-b border-zinc-100 dark:border-zinc-800 bg-zinc-50/20 dark:bg-zinc-800/10 space-y-3">
@@ -411,12 +457,12 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
 
       {/* ── Quotation link ─────────────────────────────────────────── */}
       {(() => {
-        const inv = invoice as unknown as { quotation?: { id: string } | null }
+        const inv = invoice as unknown as { quotation?: { id: string; quote_no?: string | null } | null }
         return inv.quotation ? (
           <div className="text-sm text-zinc-500">
             Converted from{' '}
             <Link href={`/quotations/${inv.quotation.id}`} className="text-blue-600 hover:underline dark:text-blue-400">
-              Quotation #{inv.quotation.id.slice(0, 8).toUpperCase()}
+              Quotation {quotationLabel(inv.quotation)}
             </Link>
           </div>
         ) : null

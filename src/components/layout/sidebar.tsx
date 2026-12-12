@@ -16,6 +16,7 @@ import {
   BarChart3,
   Settings,
   LayoutGrid,
+  Truck,
   LogOut,
   X,
   type LucideIcon,
@@ -43,6 +44,7 @@ const ICON_MAP: Record<string, LucideIcon> = {
   BarChart3,
   Settings,
   LayoutGrid,
+  Truck,
 }
 
 // ---------------------------------------------------------------------------

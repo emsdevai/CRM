@@ -4,6 +4,7 @@ import { getQuotationById } from '@/lib/actions/quotations'
 import { PageHeader } from '@/components/shared/page-header'
 import { QuotationEditForm } from '@/components/quotations/quotation-edit-form'
 import type { QuotationItem } from '@/lib/types/database'
+import { quotationLabel } from '@/lib/quotation'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -27,7 +28,7 @@ export default async function QuotationEditPage({ params }: PageProps) {
   const { data: quotation, error } = await getQuotationById(id)
   if (error || !quotation) notFound()
 
-  const shortId = quotation.id.slice(0, 8).toUpperCase()
+  const shortId = quotationLabel(quotation as { id: string; quote_no?: string | null })
 
   const lead     = quotation.lead     as { id: string; name: string } | null
   const customer = quotation.customer as { id: string; name: string } | null

@@ -42,6 +42,15 @@ const settingsSchema = z.object({
   address: z.string().optional(),
   phone: z.string().optional(),
   logo_url: z.string().optional(),
+  email: z.string().optional(),
+  website: z.string().optional(),
+  quotation_company_name: z.string().optional(),
+  quotation_tagline: z.string().optional(),
+  quotation_terms: z.string().max(2000, 'Keep the terms under 2000 characters').optional(),
+  default_delivery_days: z
+    .string()
+    .regex(/^\d{1,3}$/, 'Enter a number of days')
+    .refine((value) => Number(value) >= 1 && Number(value) <= 180, 'Between 1 and 180 days'),
 })
 type SettingsFormValues = z.infer<typeof settingsSchema>
 
@@ -511,6 +520,14 @@ function SettingsTab({ settings }: { settings: Record<string, unknown> }) {
       address: String(settings.address ?? ''),
       phone: String(settings.phone ?? ''),
       logo_url: String(settings.logo_url ?? ''),
+      email: String(settings.email ?? ''),
+      website: String(settings.website ?? ''),
+      quotation_company_name: String(settings.quotation_company_name ?? ''),
+      quotation_tagline: String(settings.quotation_tagline ?? ''),
+      quotation_terms: Array.isArray(settings.quotation_terms)
+        ? settings.quotation_terms.join('\n')
+        : String(settings.quotation_terms ?? ''),
+      default_delivery_days: String(settings.default_delivery_days ?? '15'),
     },
   })
 
@@ -593,6 +610,101 @@ function SettingsTab({ settings }: { settings: Record<string, unknown> }) {
               placeholder="https://example.com/logo.png"
             />
           </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-zinc-900">Quotation Document</h3>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Shown on the printed quotation. Leave a field empty to use the standard Jangid Brothers details.
+          </p>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-zinc-700">Name on quotation</label>
+            <input
+              {...register('quotation_company_name')}
+              type="text"
+              className={inputCls}
+              placeholder="Jangid Brothers Pvt. Ltd."
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-zinc-700">Tagline</label>
+            <input
+              {...register('quotation_tagline')}
+              type="text"
+              className={inputCls}
+              placeholder="A Symbol Of Quality Furniture"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-zinc-700">Email</label>
+            <input
+              {...register('email')}
+              type="email"
+              className={inputCls}
+              placeholder="orders.jbpl@gmail.com"
+            />
+          </div>
+
+          <div className="space-y-1.5">
+            <label className="block text-sm font-medium text-zinc-700">Website</label>
+            <input
+              {...register('website')}
+              type="text"
+              className={inputCls}
+              placeholder="www.jangidbrothers.co.in"
+            />
+          </div>
+
+          <div className="md:col-span-2 space-y-1.5">
+            <label className="block text-sm font-medium text-zinc-700">Terms and conditions</label>
+            <textarea
+              {...register('quotation_terms')}
+              rows={6}
+              className={cn(inputCls, 'resize-y')}
+              placeholder={[
+                'GST Extra. 18%',
+                'Delivery: Within 15 working days from the date of PO.',
+                'Validity: The above prices are valid upto a period of 30 days from the date of quotation.',
+                'Payment: 50% Adv & 50% before delivery.',
+                'Freight: FOR at site.',
+              ].join('\n')}
+            />
+            <p className="text-xs text-zinc-500">One term per line — they are numbered automatically.</p>
+            {errors.quotation_terms && (
+              <p className="text-xs text-red-600">{errors.quotation_terms.message}</p>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4">
+        <div>
+          <h3 className="text-sm font-semibold text-zinc-900">Deliveries</h3>
+          <p className="mt-0.5 text-xs text-zinc-500">
+            Every new invoice gets an expected delivery date this many working days (Mon–Sat) after the
+            invoice date. It can be changed on each order.
+          </p>
+        </div>
+        <div className="space-y-1.5 max-w-[12rem]">
+          <label className="block text-sm font-medium text-zinc-700">Default delivery time (working days)</label>
+          <input
+            {...register('default_delivery_days')}
+            type="number"
+            min={1}
+            max={180}
+            inputMode="numeric"
+            className={inputCls}
+          />
+          {errors.default_delivery_days && (
+            <p className="text-xs text-red-600">{errors.default_delivery_days.message}</p>
+          )}
         </div>
       </div>
 

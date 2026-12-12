@@ -21,6 +21,8 @@ export async function middleware(request: NextRequest) {
     pathname.startsWith('/catalog') ||
     pathname.startsWith('/scan') ||
     pathname.startsWith('/invoices') ||
+    pathname.startsWith('/deliveries') ||
+    pathname.startsWith('/hr') ||
     pathname.startsWith('/analytics') ||
     pathname.startsWith('/admin')
 

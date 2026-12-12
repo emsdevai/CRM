@@ -24,6 +24,8 @@ import {
   getCurrentProfile,
 } from '@/lib/actions/dashboard'
 import { getPendingApprovalsCount } from '@/lib/actions/analytics'
+import { getDeliverySummary } from '@/lib/actions/deliveries'
+import { DeliveriesWidget } from '@/components/deliveries/deliveries-widget'
 import { formatCurrency, formatDate, formatRelativeTime, getInitials } from '@/lib/utils'
 import type { Lead, Invoice, Profile, Product } from '@/lib/types/database'
 
@@ -300,6 +302,7 @@ export default async function DashboardPage() {
     recentInvoicesResult,
     bestSellersResult,
     pendingApprovalsResult,
+    deliverySummary,
   ] = await Promise.all([
     getCurrentProfile(),
     getDashboardKPIs(),
@@ -309,6 +312,7 @@ export default async function DashboardPage() {
     getRecentInvoices(),
     getBestSellers(),
     getPendingApprovalsCount(),
+    getDeliverySummary(),
   ])
 
   const profile = profileResult.data
@@ -385,6 +389,9 @@ export default async function DashboardPage() {
           icon={ArrowUpRight}
         />
       </div>
+
+      {/* Deliveries — what is due and what is late */}
+      {deliverySummary && <DeliveriesWidget summary={deliverySummary} />}
 
       {/* Charts row */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">

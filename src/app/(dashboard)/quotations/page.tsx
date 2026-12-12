@@ -9,6 +9,7 @@ import { formatCurrency, formatDate } from '@/lib/utils'
 import { ApprovalActions } from '@/components/quotations/approval-actions'
 import { QuotationAdminActions } from '@/components/quotations/quotation-admin-actions'
 import type { QuotationStage } from '@/lib/types/database'
+import { quotationLabel } from '@/lib/quotation'
 
 const STAGE_TABS = [
   { label: 'All', value: 'all' },
@@ -216,8 +217,8 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
                       className="group hover:bg-zinc-50/60 dark:hover:bg-zinc-800/40 transition-colors"
                     >
                       <td className="px-4 py-3">
-                        <span className="text-xs font-mono text-zinc-400">
-                          {q.id.slice(0, 8).toUpperCase()}
+                        <span className="text-xs font-mono font-medium text-zinc-700 whitespace-nowrap">
+                          {quotationLabel(q)}
                         </span>
                       </td>
                       <td className="px-4 py-3">
@@ -278,7 +279,7 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
                           {isManagerOrAdmin && (
                             <QuotationAdminActions
                               quotationId={q.id}
-                              shortId={q.id.slice(0, 8).toUpperCase()}
+                              shortId={quotationLabel(q)}
                               afterDelete="stay"
                             />
                           )}

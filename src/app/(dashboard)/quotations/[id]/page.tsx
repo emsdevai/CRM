@@ -19,6 +19,7 @@ import { QuotationStageActions } from '@/components/quotations/quotation-stage-a
 import { QuotationAdminActions } from '@/components/quotations/quotation-admin-actions'
 import type { QuotationItem } from '@/lib/types/database'
 import Image from 'next/image'
+import { quotationLabel } from '@/lib/quotation'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -50,7 +51,7 @@ export default async function QuotationDetailPage({ params }: PageProps) {
     ? `/customers/${quotation.customer.id}`
     : undefined
 
-  const shortId = quotation.id.slice(0, 8).toUpperCase()
+  const shortId = quotationLabel(quotation as { id: string; quote_no?: string | null })
 
   const quotationTitle = (quotation as any).title as string | null
 

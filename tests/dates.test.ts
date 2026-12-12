@@ -1,0 +1,59 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import {
+  addDays,
+  addWorkingDays,
+  daysBetween,
+  endOfMonth,
+  endOfWeek,
+  financialYearLabel,
+  formatDaySlash,
+  istDayStart,
+  startOfFinancialYear,
+  startOfMonth,
+  startOfWeek,
+  toISTDate,
+  todayIST,
+} from '../src/lib/utils/dates'
+
+test('today is taken in India time, not server (UTC) time', () => {
+  // 19:00 UTC on the 12th is already 00:30 on the 13th in India
+  assert.equal(todayIST(new Date('2026-12-12T19:00:00Z')), '2026-12-13')
+  assert.equal(todayIST(new Date('2026-12-12T18:29:59Z')), '2026-12-12')
+  assert.equal(toISTDate('2026-03-31T18:30:00Z'), '2026-04-01')
+})
+
+test('day arithmetic crosses month and year ends', () => {
+  assert.equal(addDays('2026-12-31', 1), '2027-01-01')
+  assert.equal(addDays('2028-03-01', -1), '2028-02-29')
+  assert.equal(daysBetween('2026-12-12', '2026-12-09'), -3)
+  assert.equal(daysBetween('2026-12-12', '2026-12-12'), 0)
+})
+
+test('working days skip Sundays only', () => {
+  // 2026-12-12 is a Saturday
+  assert.equal(addWorkingDays('2026-12-12', 1), '2026-12-14')
+  assert.equal(addWorkingDays('2026-12-12', 15), '2026-12-30')
+  assert.equal(addWorkingDays('2026-12-12', 0), '2026-12-12')
+})
+
+test('weeks run Monday to Sunday', () => {
+  assert.equal(startOfWeek('2026-12-12'), '2026-12-07')
+  assert.equal(endOfWeek('2026-12-12'), '2026-12-13')
+  assert.equal(startOfWeek('2026-12-13'), '2026-12-07') // Sunday belongs to the week that started Monday
+  assert.equal(startOfWeek('2026-12-14'), '2026-12-14')
+})
+
+test('month and financial-year boundaries', () => {
+  assert.equal(startOfMonth('2026-12-12'), '2026-12-01')
+  assert.equal(endOfMonth('2026-12-12'), '2026-12-31')
+  assert.equal(endOfMonth('2028-02-10'), '2028-02-29')
+  assert.equal(financialYearLabel('2026-03-31'), '25-26')
+  assert.equal(financialYearLabel('2026-04-01'), '26-27')
+  assert.equal(startOfFinancialYear('2027-01-15'), '2026-04-01')
+})
+
+test('India day start as a UTC instant, and printed date format', () => {
+  assert.equal(istDayStart('2026-12-12'), '2026-12-11T18:30:00.000Z')
+  assert.equal(formatDaySlash('2025-05-29'), '29/05/2025')
+})

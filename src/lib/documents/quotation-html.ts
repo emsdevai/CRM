@@ -1,0 +1,437 @@
+// =============================================================================
+// Quotation document — the company's own format (logos either side of the
+// company name, To / Q. No. / Date / Challan, S NO. · PRODUCT · QTY · RATE ·
+// PRICE, GST lines, terms, and the brown address bar at the foot).
+//
+// Pure function: data in, a complete HTML page out. No imports, so it can be
+// rendered and checked outside the app. Every dynamic value is HTML-escaped.
+// =============================================================================
+
+export interface QuotationDocItem {
+  name: string | null
+  description?: string | null
+  /** Final image source: a data URI or an absolute URL. */
+  imageSrc?: string | null
+  qty: number | null
+  unit_price: number | null
+  discount_pct?: number | null
+  gst_pct?: number | null
+}
+
+export interface QuotationDocParty {
+  name?: string | null
+  address?: string | null
+  city?: string | null
+  state?: string | null
+  pincode?: string | null
+  phone?: string | null
+  gst_number?: string | null
+}
+
+export interface QuotationDocCompany {
+  name: string
+  tagline: string
+  gstin: string
+  address: string
+  email: string
+  phone: string
+  website: string
+  /** Left logo (product brand) and right logo (company). Empty string hides it. */
+  brandLogoSrc: string
+  companyLogoSrc: string
+}
+
+export interface QuotationDocInput {
+  quoteNo: string
+  /** YYYY-MM-DD */
+  date: string
+  party: QuotationDocParty | null
+  items: QuotationDocItem[]
+  freight: number
+  notes?: string | null
+  terms: string[]
+  company: QuotationDocCompany
+  /**
+   * extra    — GST shown as "EXTRA" and the last line is the pre-GST Sub Total
+   *            (how the company normally quotes).
+   * included — GST amounts are worked out and the last line is the Grand Total.
+   */
+  gstMode: 'extra' | 'included'
+  /** Open the browser's print dialog as soon as the page has loaded. */
+  autoPrint?: boolean
+  /** Content-Security-Policy nonce for the page's one inline script. */
+  nonce?: string
+}
+
+export const DEFAULT_QUOTATION_COMPANY: QuotationDocCompany = {
+  name: 'Jangid Brothers Pvt. Ltd.',
+  tagline: 'A Symbol Of Quality Furniture',
+  gstin: '08AAACJ3998B1ZI',
+  address: '52 Saraswati Marg, Opp. M.B. College Ground, Udaipur, Rajasthan 313001',
+  email: 'orders.jbpl@gmail.com',
+  phone: '9785640409',
+  website: 'www.jangidbrothers.co.in',
+  brandLogoSrc: '/brand/feather-touch-logo.png',
+  companyLogoSrc: '/brand/jangid-logo.png',
+}
+
+export const DEFAULT_QUOTATION_TERMS: string[] = [
+  'GST Extra. 18%',
+  'Delivery: Within 15 working days from the date of PO.',
+  'Validity: The above prices are valid upto a period of 30 days from the date of quotation.',
+  'Payment: 50% Adv & 50% before delivery.',
+  'Freight: FOR at site.',
+]
+
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;')
+}
+
+/** Only http(s), same-site paths and inline images may be used as an image source. */
+function safeImageSrc(src: string | null | undefined): string | null {
+  if (!src) return null
+  const trimmed = src.trim()
+  if (/^(https?:\/\/|\/(?!\/)|data:image\/(png|jpe?g|webp|gif|avif);base64,)/i.test(trimmed)) return trimmed
+  return null
+}
+
+/** Indian digit grouping; paise only when the amount has them (6,750 · 45,500.50). */
+function money(value: number): string {
+  const rounded = Math.round(value * 100) / 100
+  const decimals = Number.isInteger(rounded) ? 0 : 2
+  return new Intl.NumberFormat('en-IN', {
+    minimumFractionDigits: decimals,
+    maximumFractionDigits: decimals,
+  }).format(rounded)
+}
+
+const pct = (value: number) => String(Math.round(value * 100) / 100)
+
+function formatDate(day: string): string {
+  const [y, m, d] = day.slice(0, 10).split('-')
+  return y && m && d ? `${d}/${m}/${y}` : day
+}
+
+export interface QuotationTotals {
+  /** Sum of line prices after discount, before GST. */
+  total: number
+  gst: number
+  freight: number
+  /** total + freight */
+  subTotal: number
+  /** total + gst + freight */
+  grandTotal: number
+  /** The single GST rate when every line shares it, otherwise null. */
+  uniformGstPct: number | null
+}
+
+export function computeQuotationTotals(items: QuotationDocItem[], freight: number): QuotationTotals {
+  let total = 0
+  let gst = 0
+  const rates = new Set<number>()
+  for (const item of items) {
+    const base = (item.qty ?? 0) * (item.unit_price ?? 0)
+    const taxable = base - base * ((item.discount_pct ?? 0) / 100)
+    const rate = item.gst_pct ?? 0
+    total += taxable
+    gst += taxable * (rate / 100)
+    rates.add(rate)
+  }
+  const safeFreight = Number.isFinite(freight) && freight > 0 ? freight : 0
+  return {
+    total,
+    gst,
+    freight: safeFreight,
+    subTotal: total + safeFreight,
+    grandTotal: total + gst + safeFreight,
+    uniformGstPct: rates.size === 1 ? [...rates][0] : null,
+  }
+}
+
+export function renderQuotationHtml(input: QuotationDocInput): string {
+  const { company, party } = input
+  const totals = computeQuotationTotals(input.items, input.freight)
+  const extra = input.gstMode === 'extra'
+  const half = totals.uniformGstPct !== null ? ` ${pct(totals.uniformGstPct / 2)}%` : ''
+
+  const rows = input.items
+    .map((item, index) => {
+      const qty = item.qty ?? 0
+      const rate = item.unit_price ?? 0
+      const discount = item.discount_pct ?? 0
+      const price = qty * rate * (1 - discount / 100)
+      const image = safeImageSrc(item.imageSrc)
+      return `
+        <tr>
+          <td class="c-sno">${index + 1}.</td>
+          <td class="c-product">
+            <div class="product">
+              <div class="product-text">
+                <div class="product-name">${escapeHtml(item.name ?? '—')}</div>
+                ${item.description ? `<div class="product-desc">${escapeHtml(item.description)}</div>` : ''}
+              </div>
+              ${image ? `<img class="product-img" src="${escapeHtml(image)}" alt="" />` : ''}
+            </div>
+          </td>
+          <td class="c-qty">${escapeHtml(String(qty).padStart(2, '0'))}</td>
+          <td class="c-rate">${money(rate)}${discount > 0 ? `<div class="less">Less ${pct(discount)}%</div>` : ''}</td>
+          <td class="c-price">${money(price)}</td>
+        </tr>`
+    })
+    .join('')
+
+  const partyLines = party
+    ? [
+        party.name,
+        party.address,
+        [party.city, party.state, party.pincode].filter(Boolean).join(', '),
+        party.phone ? `Ph: ${party.phone}` : null,
+        party.gst_number ? `GSTIN: ${party.gst_number}` : null,
+      ].filter((line): line is string => Boolean(line && line.trim()))
+    : []
+
+  // "GST Extra" is only true when GST is not already worked into the figures.
+  const terms = (extra ? input.terms : input.terms.filter((term) => !/^\s*gst\s+extra/i.test(term)))
+    .map((term) => term.trim())
+    .filter(Boolean)
+
+  const totalsRows = extra
+    ? `
+        <tr><td>Total</td><td>${money(totals.total)}</td></tr>
+        <tr><td>CGST${half}</td><td>EXTRA</td></tr>
+        <tr><td>SGST${half}</td><td>EXTRA</td></tr>
+        ${totals.freight > 0 ? `<tr><td>Freight</td><td>${money(totals.freight)}</td></tr>` : ''}
+        <tr class="final"><td>Sub Total</td><td>${money(totals.subTotal)}</td></tr>`
+    : `
+        <tr><td>Total</td><td>${money(totals.total)}</td></tr>
+        <tr><td>CGST${half}</td><td>${money(totals.gst / 2)}</td></tr>
+        <tr><td>SGST${half}</td><td>${money(totals.gst / 2)}</td></tr>
+        ${totals.freight > 0 ? `<tr><td>Freight</td><td>${money(totals.freight)}</td></tr>` : ''}
+        <tr class="final"><td>Grand Total</td><td>${money(totals.grandTotal)}</td></tr>`
+
+  const brandLogo = safeImageSrc(company.brandLogoSrc)
+  const companyLogo = safeImageSrc(company.companyLogoSrc)
+  const title = `Quotation ${input.quoteNo}${party?.name ? ` - ${party.name}` : ''}`
+
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="robots" content="noindex" />
+  <title>${escapeHtml(title)}</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Montserrat:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <style>
+    :root { --brand: #9c4a1a; --ink: #111; --rule: #c9c9c9; }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+    body {
+      font-family: 'Montserrat', 'Segoe UI', Helvetica, Arial, sans-serif;
+      color: var(--ink); background: #e9e9ec; font-size: 12.5px; line-height: 1.35;
+    }
+
+    .toolbar {
+      position: sticky; top: 0; z-index: 10; display: flex; flex-wrap: wrap; gap: 8px;
+      align-items: center; justify-content: center; padding: 10px 12px;
+      background: #1f1f23; color: #fff; font-size: 13px;
+    }
+    .toolbar a, .toolbar button {
+      font: inherit; font-weight: 600; color: #fff; background: #3a3a41; border: 0;
+      border-radius: 8px; padding: 7px 14px; cursor: pointer; text-decoration: none;
+    }
+    .toolbar .primary { background: var(--brand); }
+    .toolbar .hint { color: #b9b9c2; font-weight: 400; }
+
+    .sheet {
+      position: relative; width: 210mm; min-height: calc(297mm - 1px); margin: 14px auto;
+      background: #fff; display: flex; flex-direction: column;
+      padding: 9mm 12mm 0 11mm; box-shadow: 0 2px 18px rgba(0,0,0,.18);
+    }
+    /* thin frame along the top and left, with the brown tab on the left edge */
+    .sheet::before {
+      content: ''; position: absolute; top: 6.5mm; left: 4mm; right: 0; bottom: 0;
+      border-top: 1px solid #222; border-left: 1px solid #222; pointer-events: none;
+    }
+    .tab {
+      position: absolute; left: 0; top: 14mm; width: 7.5mm; height: 38mm;
+      background: var(--brand); border-radius: 0 7mm 7mm 0;
+    }
+
+    .doc-title { text-align: center; font-weight: 700; font-size: 15px; letter-spacing: .3px; margin-top: 2mm; }
+
+    .head { display: grid; grid-template-columns: 38mm 1fr 38mm; align-items: center; gap: 4mm; margin-top: 5mm; }
+    .head .logo { display: flex; align-items: center; justify-content: center; height: 28mm; }
+    .head .logo img { max-width: 100%; max-height: 100%; object-fit: contain; }
+    .head .names { text-align: center; }
+    .company-name { font-size: 25px; font-weight: 700; letter-spacing: -.2px; line-height: 1.15; }
+    .company-tagline { font-size: 14.5px; margin-top: 1mm; }
+    .company-gstin { font-size: 9.5px; margin-top: 1.5mm; }
+
+    .meta { display: flex; justify-content: space-between; gap: 10mm; margin-top: 14mm; }
+    .to-label { font-size: 17px; font-weight: 700; margin-bottom: 1.5mm; }
+    .to-lines { font-size: 13.5px; font-weight: 700; line-height: 1.3; max-width: 95mm; overflow-wrap: anywhere; }
+    .to-lines .sub { font-weight: 500; font-size: 12px; }
+    .ref { font-size: 14.5px; min-width: 62mm; }
+    .ref div { display: flex; line-height: 1.45; }
+    .ref b { font-weight: 700; width: 21mm; flex: none; }
+    .ref i { font-style: normal; font-weight: 700; margin-right: 1.5mm; }
+
+    table.items { width: 100%; border-collapse: collapse; margin-top: 13mm; }
+    table.items thead th {
+      font-size: 14px; font-weight: 700; letter-spacing: .4px; text-align: left;
+      padding: 0 2mm 3mm; border-bottom: 1.5px solid var(--brand);
+    }
+    table.items tbody td { padding: 3.5mm 2mm; vertical-align: top; border-bottom: 1px solid var(--rule); font-size: 12.5px; }
+    table.items tr { break-inside: avoid; page-break-inside: avoid; }
+    table.items thead { display: table-header-group; }
+    .c-sno { width: 16mm; padding-left: 6mm !important; font-size: 13.5px !important; }
+    .c-qty { width: 22mm; text-align: center !important; }
+    .c-rate { width: 32mm; text-align: center !important; }
+    .c-price { width: 30mm; text-align: center !important; }
+    th.c-sno { padding-left: 3mm !important; font-size: 14px !important; }
+    .less { font-size: 10px; color: #666; margin-top: 1mm; }
+    .product { display: flex; align-items: flex-start; gap: 4mm; }
+    .product-text { flex: 1; min-width: 0; padding-top: .5mm; }
+    .product-name { font-size: 13px; letter-spacing: .3px; overflow-wrap: anywhere; }
+    .product-desc { font-size: 12.5px; letter-spacing: .3px; white-space: pre-line; overflow-wrap: anywhere; }
+    .product-img { width: 25mm; height: 28mm; object-fit: contain; flex: none; }
+
+    table.totals { margin: 9mm 5mm 0 auto; border-collapse: collapse; font-size: 13.5px; }
+    table.totals td { padding: 1.3mm 0; letter-spacing: .4px; }
+    table.totals td:first-child { padding-right: 16mm; }
+    table.totals td:last-child { text-align: right; min-width: 24mm; }
+    table.totals tr.final td { font-weight: 700; padding-top: 4.5mm; }
+    table.totals { break-inside: avoid; page-break-inside: avoid; }
+
+    .spacer { flex: 1; min-height: 4mm; }
+
+    .tail { break-inside: avoid; page-break-inside: avoid; }
+    .note { margin: 0 2mm 5mm; font-size: 12px; white-space: pre-line; overflow-wrap: anywhere; }
+    .note b { font-weight: 700; }
+    .terms { margin: 0 2mm; }
+    .terms h3 { font-size: 13.5px; font-weight: 700; margin-bottom: 1.5mm; }
+    .terms ol { list-style: none; padding-left: 4mm; font-size: 12px; line-height: 1.38; max-width: 125mm; }
+    .terms li { display: flex; gap: .8mm; }
+    .terms li span:first-child { flex: none; }
+
+    .footer {
+      margin: 6mm 5mm 0 2mm; background: var(--brand); color: #fff; border-radius: 9mm 9mm 0 0;
+      padding: 2.2mm 8mm 2.6mm; font-size: 11.5px; text-align: center;
+    }
+    .footer .row { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 1mm 8mm; margin-top: .6mm; }
+    .footer svg { width: 3.4mm; height: 3.4mm; vertical-align: -0.6mm; margin-right: 1.6mm; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+
+    /* A small top margin on every printed page keeps continuation pages off the paper edge. */
+    @page { size: A4; margin: 7mm 0 0 0; }
+    @media print {
+      body { background: #fff; }
+      .toolbar { display: none !important; }
+      .sheet { margin: 0; box-shadow: none; width: 210mm; padding-top: 2mm; min-height: calc(290mm - 1px); }
+      .sheet::before { top: 0; }
+      .tab { top: 7mm; }
+    }
+    @media screen and (max-width: 820px) {
+      /* keep the true A4 layout on phones; let the page scroll sideways rather than reflow */
+      body { overflow-x: auto; }
+      .sheet { margin: 8px; }
+    }
+  </style>
+</head>
+<body>
+  <div class="toolbar">
+    <button type="button" class="primary" id="print-button">Print / Save as PDF</button>
+    <a href="?gst=${extra ? 'included' : 'extra'}">${extra ? 'Show GST amounts' : 'Show GST as EXTRA'}</a>
+    <span class="hint">In the print dialog choose A4 and turn on “Background graphics”.</span>
+  </div>
+
+  <div class="sheet">
+    <div class="tab"></div>
+
+    <div class="doc-title">QUOTATION</div>
+
+    <div class="head">
+      <div class="logo">${brandLogo ? `<img src="${escapeHtml(brandLogo)}" alt="" />` : ''}</div>
+      <div class="names">
+        <div class="company-name">${escapeHtml(company.name)}</div>
+        ${company.tagline ? `<div class="company-tagline">${escapeHtml(company.tagline)}</div>` : ''}
+        ${company.gstin ? `<div class="company-gstin">GSTIN: ${escapeHtml(company.gstin)}</div>` : ''}
+      </div>
+      <div class="logo">${companyLogo ? `<img src="${escapeHtml(companyLogo)}" alt="" />` : ''}</div>
+    </div>
+
+    <div class="meta">
+      <div>
+        <div class="to-label">To:</div>
+        <div class="to-lines">
+          ${
+            partyLines.length
+              ? partyLines
+                  .map((line, index) => `<div${index > 2 ? ' class="sub"' : ''}>${escapeHtml(line)}</div>`)
+                  .join('')
+              : '<div>&nbsp;</div>'
+          }
+        </div>
+      </div>
+      <div class="ref">
+        <div><b>Q. No.</b><i>:</i><span>${escapeHtml(input.quoteNo)}</span></div>
+        <div><b>Date</b><i>:</i><span>${escapeHtml(formatDate(input.date))}</span></div>
+        <div><b>Challan:</b></div>
+      </div>
+    </div>
+
+    <table class="items">
+      <thead>
+        <tr>
+          <th class="c-sno">S NO.</th>
+          <th>PRODUCT</th>
+          <th class="c-qty">QTY</th>
+          <th class="c-rate">RATE</th>
+          <th class="c-price">PRICE</th>
+        </tr>
+      </thead>
+      <tbody>${rows || '<tr><td colspan="5" style="text-align:center;color:#888;padding:8mm">No items</td></tr>'}</tbody>
+    </table>
+
+    <table class="totals"><tbody>${totalsRows}</tbody></table>
+
+    <div class="spacer"></div>
+
+    <div class="tail">
+      ${input.notes && input.notes.trim() ? `<div class="note"><b>Note:</b> ${escapeHtml(input.notes.trim())}</div>` : ''}
+      ${
+        terms.length
+          ? `<div class="terms">
+        <h3>Term and Conditions:</h3>
+        <ol>${terms.map((term, index) => `<li><span>${index + 1}.</span><span>${escapeHtml(term)}</span></li>`).join('')}</ol>
+      </div>`
+          : ''
+      }
+
+      <div class="footer">
+        ${
+          company.address
+            ? `<div><svg viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>${escapeHtml(company.address)}</div>`
+            : ''
+        }
+        <div class="row">
+          ${company.email ? `<span><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>${escapeHtml(company.email)}</span>` : ''}
+          ${company.phone ? `<span><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/></svg>${escapeHtml(company.phone)}</span>` : ''}
+          ${company.website ? `<span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 0 20 15.3 15.3 0 0 1 0-20Z"/></svg>${escapeHtml(company.website)}</span>` : ''}
+        </div>
+      </div>
+    </div>
+  </div>
+  <script${input.nonce ? ` nonce="${escapeHtml(input.nonce)}"` : ''}>
+    document.getElementById('print-button').addEventListener('click', function () { window.print() })
+    ${input.autoPrint ? "window.addEventListener('load', function () { setTimeout(function () { window.print() }, 400) })" : ''}
+  </script>
+</body>
+</html>`
+}
