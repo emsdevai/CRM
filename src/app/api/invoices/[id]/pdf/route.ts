@@ -1,12 +1,37 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { prefetchItemImages } from '@/lib/utils/fetch-image'
+import { escapeHtml } from '@/lib/documents/quotation-html'
+
+// Everything typed by staff or customers (names, addresses, SKUs, references) is
+// escaped before it goes into the page: `esc` for HTML, `jsString` for inline script.
+const esc = escapeHtml
+
+/** A JavaScript string literal that is also safe inside a <script> block. */
+function jsString(value: unknown): string {
+  return JSON.stringify(String(value ?? ''))
+    .replace(/</g, '\\u003c')
+    .replace(/>/g, '\\u003e')
+    .replace(/&/g, '\\u0026')
+    .replace(/\u2028/g, '\\u2028')
+    .replace(/\u2029/g, '\\u2029')
+}
+
+/** Only web and inline images may be used as an <img> source. */
+function safeImageSrc(src: string | null | undefined): string | null {
+  if (!src) return null
+  return /^(https?:\/\/|data:image\/(png|jpe?g|webp|gif|avif);base64,)/i.test(src.trim()) ? src.trim() : null
+}
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export async function GET(
   _request: NextRequest,
   { params }: { params: Promise<{ id: string }> },
 ) {
   const { id } = await params
+  // The id is echoed into inline script below, so accept nothing but a UUID.
+  if (!UUID.test(id)) return new NextResponse('Invoice not found', { status: 404 })
 
   const supabase = await createClient()
 
@@ -116,26 +141,26 @@ export async function GET(
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0">
           <div style="display:flex;align-items:center;gap:10px">
             ${(() => {
-                const src = item.image_url ? (imageCache.get(item.image_url) ?? item.image_url) : null
+                const src = safeImageSrc(item.image_url ? (imageCache.get(item.image_url) ?? item.image_url) : null)
                 return src
-                  ? `<img src="${src}" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #e8e8e8;flex-shrink:0" />`
+                  ? `<img src="${esc(src)}" alt="" style="width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #e8e8e8;flex-shrink:0" />`
                   : `<div style="width:72px;height:72px;border-radius:6px;background:#f4f4f4;border:1px solid #e8e8e8;flex-shrink:0"></div>`
               })()
             }
             <div>
-              <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3">${item.name ?? '—'}</div>
-              ${item.sku ? `<div style="font-size:10px;color:#888;font-family:monospace;margin-top:2px">${item.sku}</div>` : ''}
+              <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3">${esc(item.name ?? '—')}</div>
+              ${item.sku ? `<div style="font-size:10px;color:#888;font-family:monospace;margin-top:2px">${esc(item.sku)}</div>` : ''}
             </div>
           </div>
         </td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555;font-family:monospace">${hsnCode || '—'}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:13px">${item.qty ?? 0}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555;font-family:monospace">${esc(hsnCode || '—')}</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:13px">${esc(item.qty ?? 0)}</td>
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(item.unit_price)}</td>
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;color:${(item.discount_pct ?? 0) > 0 ? '#dc2626' : '#aaa'}">
-          ${(item.discount_pct ?? 0) > 0 ? `−${fmt(lineDiscount)}<br/><span style="font-size:10px">(${item.discount_pct}%)</span>` : '—'}
+          ${(item.discount_pct ?? 0) > 0 ? `−${fmt(lineDiscount)}<br/><span style="font-size:10px">(${esc(item.discount_pct)}%)</span>` : '—'}
         </td>
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(taxable)}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555">${item.gst_pct ?? 0}%</td>
+        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555">${esc(item.gst_pct ?? 0)}%</td>
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(gstAmt)}</td>
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;font-weight:600">${fmt(item.line_total)}</td>
       </tr>`
@@ -147,8 +172,8 @@ export async function GET(
       <tr style="background:#fffbeb">
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;font-size:12px;color:#888;text-align:center">${items.length + 1}</td>
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0" colspan="6">
-          <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3">Card Processing Charge (${paymentCardType || 'Card'})</div>
-          <div style="font-size:10px;color:#888;margin-top:2px">${cardSurchargePct}% of total (after GST) + 18% GST on card charge</div>
+          <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3">Card Processing Charge (${esc(paymentCardType || 'Card')})</div>
+          <div style="font-size:10px;color:#888;margin-top:2px">${esc(cardSurchargePct)}% of total (after GST) + 18% GST on card charge</div>
         </td>
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555">18%</td>
         <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(surchargeGst)}</td>
@@ -164,19 +189,19 @@ export async function GET(
   const statusColor = paymentStatusColor[invoice.payment_status as string] ?? '#666'
 
   const billedToHtml = customer
-    ? `<div style="font-size:15px;font-weight:700;color:#111">${customer.name}</div>
-       ${customer.phone ? `<div style="font-size:12px;color:#555;margin-top:3px">📞 ${customer.phone}</div>` : ''}
-       ${customer.email ? `<div style="font-size:12px;color:#555;margin-top:2px">✉ ${customer.email}</div>` : ''}
-       ${(customer as any).gst_number ? `<div style="font-size:12px;color:#555;margin-top:2px">GSTIN: ${(customer as any).gst_number}</div>` : ''}
-       ${customer.address ? `<div style="font-size:12px;color:#555;margin-top:2px">${customer.address}</div>` : ''}
-       ${(customer.city || customer.state || (customer as any).pincode) ? `<div style="font-size:12px;color:#555;margin-top:2px">${[customer.city, customer.state, (customer as any).pincode].filter(Boolean).join(', ')}</div>` : ''}`
+    ? `<div style="font-size:15px;font-weight:700;color:#111">${esc(customer.name)}</div>
+       ${customer.phone ? `<div style="font-size:12px;color:#555;margin-top:3px">📞 ${esc(customer.phone)}</div>` : ''}
+       ${customer.email ? `<div style="font-size:12px;color:#555;margin-top:2px">✉ ${esc(customer.email)}</div>` : ''}
+       ${(customer as any).gst_number ? `<div style="font-size:12px;color:#555;margin-top:2px">GSTIN: ${esc((customer as any).gst_number)}</div>` : ''}
+       ${customer.address ? `<div style="font-size:12px;color:#555;margin-top:2px">${esc(customer.address)}</div>` : ''}
+       ${(customer.city || customer.state || (customer as any).pincode) ? `<div style="font-size:12px;color:#555;margin-top:2px">${esc([customer.city, customer.state, (customer as any).pincode].filter(Boolean).join(', '))}</div>` : ''}`
     : '<div style="font-size:12px;color:#aaa">—</div>'
 
   const shipToHtml = customer
-    ? `<div style="font-size:15px;font-weight:700;color:#111">${customer.name}</div>
-       ${customer.phone ? `<div style="font-size:12px;color:#555;margin-top:3px">📞 ${customer.phone}</div>` : ''}
-       ${customer.address ? `<div style="font-size:12px;color:#555;margin-top:2px">${customer.address}</div>` : ''}
-       ${(customer.city || customer.state || (customer as any).pincode) ? `<div style="font-size:12px;color:#555;margin-top:2px">${[customer.city, customer.state, (customer as any).pincode].filter(Boolean).join(', ')}</div>` : ''}`
+    ? `<div style="font-size:15px;font-weight:700;color:#111">${esc(customer.name)}</div>
+       ${customer.phone ? `<div style="font-size:12px;color:#555;margin-top:3px">📞 ${esc(customer.phone)}</div>` : ''}
+       ${customer.address ? `<div style="font-size:12px;color:#555;margin-top:2px">${esc(customer.address)}</div>` : ''}
+       ${(customer.city || customer.state || (customer as any).pincode) ? `<div style="font-size:12px;color:#555;margin-top:2px">${esc([customer.city, customer.state, (customer as any).pincode].filter(Boolean).join(', '))}</div>` : ''}`
     : '<div style="font-size:12px;color:#aaa">—</div>'
 
   const html = `<!DOCTYPE html>
@@ -184,7 +209,7 @@ export async function GET(
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Invoice ${invoice.invoice_no}</title>
+  <title>Invoice ${esc(invoice.invoice_no)}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
@@ -323,11 +348,11 @@ export async function GET(
             <option value="Bank Transfer" ${paymentMode === 'Bank Transfer' ? 'selected' : ''}>Bank Transfer</option>
           </select>
           <input id="paymentRef" type="text" placeholder="Transaction / Reference ID"
-            value="${paymentReference}"
+            value="${esc(paymentReference)}"
             style="padding:6px 10px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:200px;display:none" />
           <span id="cardSurchargeWrap" style="display:none">
             <input id="cardSurchargePct" type="number" min="0" max="10" step="0.5"
-              value="${cardSurchargePct}"
+              value="${esc(cardSurchargePct)}"
               placeholder="Card surcharge %"
               style="padding:6px 10px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:140px" />
             <span style="font-size:12px;color:#666;margin-left:4px">% surcharge</span>
@@ -345,7 +370,7 @@ export async function GET(
         <div style="display:flex;align-items:center;gap:8px">
           <span style="font-size:13px;color:#555">₹</span>
           <input id="freightInput" type="number" min="0" step="1"
-            value="${freightCharges}"
+            value="${esc(freightCharges)}"
             style="padding:6px 10px;border:1px solid #ddd;border-radius:7px;font-size:13px;width:120px" />
           <button onclick="saveFreight()" id="saveFreightBtn"
             style="padding:6px 14px;background:#059669;color:#fff;border:none;border-radius:7px;font-size:13px;font-weight:600;cursor:pointer">
@@ -374,7 +399,7 @@ export async function GET(
     <div style="text-align:right;display:flex;align-items:flex-start;gap:16px">
       <div>
         <div class="invoice-badge">Proforma Invoice</div>
-        <div class="invoice-number">${invoice.invoice_no}</div>
+        <div class="invoice-number">${esc(invoice.invoice_no)}</div>
         <div class="invoice-date">Date: ${fmtDate(invoice.invoice_date)}</div>
       </div>
       <div class="qr-wrap" id="qrcode" style="width:72px;height:72px;flex-shrink:0"></div>
@@ -397,9 +422,9 @@ export async function GET(
   <div>
     <span class="payment-badge" id="paymentBadge"
       style="color:${statusColor};border-color:${statusColor}">
-      ${invoice.payment_status}
+      ${esc(invoice.payment_status)}
     </span>
-    ${paymentMode ? `<span style="font-size:12px;color:#555;margin-left:10px">Mode: <strong>${paymentMode}</strong>${paymentReference ? ` · Ref: ${paymentReference}` : ''}</span>` : ''}
+    ${paymentMode ? `<span style="font-size:12px;color:#555;margin-left:10px">Mode: <strong>${esc(paymentMode)}</strong>${paymentReference ? ` · Ref: ${esc(paymentReference)}` : ''}</span>` : ''}
   </div>
 
   <!-- ── Line Items ──────────────────────────────────────────────────────── -->
@@ -448,7 +473,7 @@ export async function GET(
       </tr>` : ''}
       ${cardSurcharge > 0 ? `
       <tr>
-        <td style="color:#555">Card Charge (${cardSurchargePct}%)</td>
+        <td style="color:#555">Card Charge (${esc(cardSurchargePct)}%)</td>
         <td>${fmt(cardSurcharge)}</td>
       </tr>
       <tr>
@@ -549,7 +574,7 @@ export async function GET(
     // Generate QR code with invoice details
     try {
       new QRCode(document.getElementById('qrcode'), {
-        text: 'INV:${invoice.invoice_no}|CUST:${(customer?.name ?? '').replace(/[|]/g, '')}|AMT:${grandTotal.toFixed(0)}|DT:${invoice.invoice_date.slice(0, 10)}',
+        text: ${jsString(`INV:${invoice.invoice_no}|CUST:${(customer?.name ?? '').replace(/[|]/g, '')}|AMT:${grandTotal.toFixed(0)}|DT:${String(invoice.invoice_date).slice(0, 10)}`)},
         width: 72, height: 72, correctLevel: QRCode.CorrectLevel.M,
       })
     } catch(e) {}
@@ -565,7 +590,9 @@ export async function GET(
     status: 200,
     headers: {
       'Content-Type': 'text/html; charset=utf-8',
-      'Cache-Control': 'private, no-cache',
+      'Cache-Control': 'private, no-store',
+      'X-Content-Type-Options': 'nosniff',
+      'Referrer-Policy': 'no-referrer',
     },
   })
 }
