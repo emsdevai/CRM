@@ -7,21 +7,25 @@
 //
 //   Link  — one tap. The message carries a short link; the customer taps it to
 //           view the document and download the PDF, without any sign-in.
-//   PDF   — the PDF is made here in the browser and saved on this device, the
-//           chat opens, and the file is attached there. (WhatsApp does not let
-//           a web page attach a file.) On a phone the share sheet is offered as
-//           well, with the file already attached.
+//   PDF   — the PDF is made here in the browser. On a phone it is handed to the
+//           share sheet, so it arrives in WhatsApp already attached; the
+//           salesperson picks the customer's chat there (WhatsApp does not let
+//           a web page choose the chat and attach a file at the same time).
+//           On a computer, which has no share sheet, the PDF is downloaded and
+//           the customer's chat opened, and the file is dropped in.
 
 import { useEffect, useRef, useState } from 'react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { toast } from 'sonner'
-import { Check, Download, FileText, Link2, Loader2, Share2, TriangleAlert, X } from 'lucide-react'
+import { Check, Download, FileText, Link2, Loader2, TriangleAlert, X } from 'lucide-react'
 import { buildDocumentPdf } from '@/lib/client/document-pdf'
 import { pdfFileName } from '@/lib/pdf-pages'
 import {
   displayWhatsappNumber,
   documentFileMessage,
   documentLinkMessage,
+  isAppleTouchDevice,
+  pdfShareData,
   whatsappChatUrl,
   whatsappNumber,
   type SharedDocumentKind,
@@ -109,20 +113,25 @@ export function DocumentShare({ kind, documentUrl, sharePath, whatsappTo, custom
     setTimeout(() => URL.revokeObjectURL(url), 10000)
   }
 
-  function sendFile() {
+  /** Computer: no share sheet, so the file is saved and the chat opened for it to be dropped in. */
+  function downloadAndOpenChat() {
     downloadFile()
     openChat(documentFileMessage(details))
-    toast.message('PDF saved — in the chat, tap the paperclip, choose Document and pick it.')
+    toast.message('PDF downloaded — drag it into the WhatsApp chat (or paperclip → Document), then send.')
   }
 
-  async function shareFile() {
+  /** Phone: the share sheet carries the PDF itself into WhatsApp. */
+  async function sendFile() {
     if (!file) return
+    if (!canShareFile) return downloadAndOpenChat()
     try {
-      await navigator.share({ files: [file], title: `${Word} ${documentNo}`, text: documentFileMessage(details) })
+      await navigator.share(
+        pdfShareData(file, documentFileMessage(details), isAppleTouchDevice(navigator.userAgent, navigator.maxTouchPoints)),
+      )
     } catch (error) {
       // Closing the share sheet is not an error.
       if (error instanceof DOMException && error.name === 'AbortError') return
-      toast.error('Could not open sharing. Use "Send PDF on WhatsApp" instead.')
+      toast.error('Could not open sharing. Download the PDF and attach it in WhatsApp instead.')
     }
   }
 
@@ -257,29 +266,24 @@ export function DocumentShare({ kind, documentUrl, sharePath, whatsappTo, custom
               <WhatsAppIcon className="h-4 w-4" />
               Send PDF on WhatsApp
             </button>
-            <p className="mt-2 text-xs text-zinc-500">
-              The PDF is saved on this device and the customer&apos;s chat opens. There, tap the paperclip, choose
-              Document and pick the file — WhatsApp does not let a website attach it for you.
-            </p>
-
-            <div className={`mt-2 grid gap-2 ${canShareFile ? 'grid-cols-2' : 'grid-cols-1'}`}>
-              {canShareFile && (
-                <button type="button" onClick={shareFile} className={secondary}>
-                  <Share2 className="h-4 w-4" />
-                  Share PDF…
-                </button>
-              )}
-              <button type="button" onClick={downloadFile} disabled={!file} className={secondary}>
-                <Download className="h-4 w-4" />
-                Download PDF
-              </button>
-            </div>
-            {canShareFile && (
+            {canShareFile ? (
               <p className="mt-2 text-xs text-zinc-500">
-                “Share PDF” attaches the file for you, but you pick the customer in WhatsApp yourself (they must be a
-                saved contact).
+                The PDF is attached for you. Choose <strong className="font-semibold text-zinc-700">WhatsApp</strong>,
+                then {customerName ? <strong className="font-semibold text-zinc-700">{customerName}</strong> : 'the customer'} and
+                press Send. If you sent the link first, their chat is at the top of the list. (WhatsApp does not let a
+                website pick the chat when a file is attached.)
+              </p>
+            ) : (
+              <p className="mt-2 text-xs text-zinc-500">
+                The PDF is downloaded and the customer&apos;s chat opens. Drag the file into the chat (or paperclip →
+                Document) and send — WhatsApp does not let a website attach it for you.
               </p>
             )}
+
+            <button type="button" onClick={downloadFile} disabled={!file} className={`${secondary} mt-2`}>
+              <Download className="h-4 w-4" />
+              Download PDF
+            </button>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

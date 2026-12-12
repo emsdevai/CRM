@@ -16,6 +16,8 @@ import {
   displayWhatsappNumber,
   documentFileMessage,
   documentLinkMessage,
+  isAppleTouchDevice,
+  pdfShareData,
   whatsappChatUrl,
 } from '../src/lib/whatsapp'
 
@@ -113,7 +115,22 @@ test('invoices: their own link, which a quotation link cannot stand in for', () 
   })
   assert.match(text, /Your invoice \*JB\/2026\/0001\* from/)
   assert.match(text, /\*Click here to view your invoice:\*\nhttps:\/\/example\.test\/i\/abc\n/)
-  assert.match(documentFileMessage({ kind: 'invoice', number: 'JB/2026/0001', companyName: 'JB' }), /Your invoice \*JB\/2026\/0001\* from \*JB\* is attached\./)
+  assert.match(documentFileMessage({ kind: 'invoice', number: 'JB/2026/0001', companyName: 'JB' }), /Please find your invoice \*JB\/2026\/0001\* from \*JB\*\./)
+})
+
+test('sharing the PDF from a phone: the file always goes, the text only where it does not displace it', () => {
+  const iphone = 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Version/18.0 Mobile/15E148 Safari/604.1'
+  const ipad = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 Version/18.0 Safari/605.1.15'
+  const android = 'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36'
+  assert.equal(isAppleTouchDevice(iphone, 5), true)
+  assert.equal(isAppleTouchDevice(ipad, 5), true)
+  assert.equal(isAppleTouchDevice(ipad, 0), false) // a real Mac
+  assert.equal(isAppleTouchDevice(android, 5), false)
+
+  assert.deepEqual(pdfShareData('file', 'hello', true), { files: ['file'] })
+  assert.deepEqual(pdfShareData('file', 'hello', false), { files: ['file'], text: 'hello' })
+  // the message never claims a file that may not be there
+  assert.doesNotMatch(documentFileMessage({ kind: 'quotation', number: '1', companyName: 'JB' }), /attached/i)
 })
 
 test('WhatsApp numbers are shown the way people read them', () => {

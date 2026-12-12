@@ -65,13 +65,31 @@ export function documentLinkMessage(message: DocumentMessage & { link: string })
   ].join('\n')
 }
 
-/** The message that goes with the PDF file. */
+/**
+ * The message that goes with the PDF file. It does not say "attached": where
+ * the file has to be added by hand, a message claiming so could be sent alone.
+ */
 export function documentFileMessage(message: DocumentMessage): string {
   return [
     greeting(message.customerName),
     '',
-    `Your ${message.kind} *${message.number}* from *${message.companyName}* is attached.`,
+    // "Pvt. Ltd." already ends in a full stop: keep one, outside the bold.
+    `Please find your ${message.kind} *${message.number}* from *${message.companyName.replace(/\.$/, '')}*.`,
     '',
     'Thank you.',
   ].join('\n')
+}
+
+/** iPhone / iPad (an iPad may call itself a Mac, but a Mac has no touch screen). */
+export function isAppleTouchDevice(userAgent: string, maxTouchPoints: number): boolean {
+  return /iPhone|iPad|iPod/i.test(userAgent) || (/Macintosh/i.test(userAgent) && maxTouchPoints > 1)
+}
+
+/**
+ * What to hand to the phone's share sheet so that the PDF itself arrives.
+ * On iPhone, WhatsApp takes the text and drops the file when both are given,
+ * so only the file is shared there; on Android the text becomes the caption.
+ */
+export function pdfShareData<T>(file: T, text: string, appleTouchDevice: boolean): { files: T[]; text?: string } {
+  return appleTouchDevice ? { files: [file] } : { files: [file], text }
 }

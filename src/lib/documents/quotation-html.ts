@@ -326,7 +326,7 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="${escapeHtml(company.name)}" />
   <meta property="og:title" content="${escapeHtml(`Quotation ${input.quoteNo} | ${company.name}`)}" />
-  <meta property="og:description" content="Click here to view or download your quotation." />
+  <meta property="og:description" content="Tap to open your quotation" />
   <meta property="og:url" content="${escapeHtml(input.customerView.pageUrl)}" />
   <meta property="og:image" content="${escapeHtml(input.customerView.imageUrl)}" />
   <meta name="twitter:card" content="summary" />`

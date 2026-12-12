@@ -441,7 +441,7 @@ export async function renderInvoiceDocument(
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="${esc(COMPANY_NAME)}" />
   <meta property="og:title" content="${esc(`Invoice ${invoice.invoice_no} | ${COMPANY_NAME}`)}" />
-  <meta property="og:description" content="Click here to view or download your invoice." />
+  <meta property="og:description" content="Tap to open your invoice" />
   <meta property="og:url" content="${esc(customerView.pageUrl)}" />
   <meta property="og:image" content="${esc(customerView.imageUrl)}" />
   <meta name="twitter:card" content="summary" />`
