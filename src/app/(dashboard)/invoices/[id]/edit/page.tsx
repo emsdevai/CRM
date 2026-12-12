@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/shared/page-header'
 import { InvoiceEditForm } from '@/components/invoices/invoice-edit-form'
 import type { InvoiceItem } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
+import { getDocumentDefaults } from '@/lib/server/company'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -22,7 +23,7 @@ export default async function InvoiceEditPage({ params }: PageProps) {
   // All roles can edit invoices (admin can delete/void; others can update freight, payment, items)
   if (!user) redirect('/login')
 
-  const { data: invoice, error } = await getInvoiceById(id)
+  const [{ data: invoice, error }, defaults] = await Promise.all([getInvoiceById(id), getDocumentDefaults()])
   if (error || !invoice) notFound()
 
   const customer = invoice.customer as { id: string; name: string } | null
@@ -53,6 +54,10 @@ export default async function InvoiceEditPage({ params }: PageProps) {
         initialBilledTo={(invoice as any).billed_to ?? null}
         initialShippedTo={(invoice as any).shipped_to ?? null}
         initialItems={(invoice.items as InvoiceItem[]) ?? []}
+        initialCharges={invoice as unknown as Record<string, unknown>}
+        initialTerms={(invoice as any).terms ?? null}
+        standardTerms={defaults.standardTerms}
+        sellerGstin={defaults.sellerGstin}
       />
     </div>
   )

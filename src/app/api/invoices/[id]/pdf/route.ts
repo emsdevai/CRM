@@ -3,6 +3,8 @@ import { createClient } from '@/lib/supabase/server'
 import { documentImage } from '@/lib/utils/document-image'
 import { escapeHtml } from '@/lib/documents/quotation-html'
 import { getRequestUser } from '@/lib/server/context'
+import { computeDocumentTotals, normalizeTaxType, parseTerms } from '@/lib/document-totals'
+import { resolveGstSupply, DEFAULT_SELLER_GSTIN } from '@/lib/gst'
 
 // Everything typed by staff or customers (names, addresses, SKUs, references) is
 // escaped before it goes into the page: `esc` for HTML, `jsString` for inline script.
@@ -51,7 +53,7 @@ export async function GET(
     .select(
       `
       *,
-      items:invoice_items(*, product:products(id, hsn_code)),
+      items:invoice_items(*, product:products(id, hsn_code, description)),
       customer:customers(id, name, phone, email, address, city, state, gst_number, pincode),
       lead:leads(id, name, phone, email, city, state),
       salesperson:profiles!invoices_salesperson_id_fkey(id, name, phone)
@@ -71,6 +73,17 @@ export async function GET(
       maximumFractionDigits: 0,
     }).format(v ?? 0)
 
+  // Tax rows keep their paise, so CGST + SGST add up to the GST charged.
+  const fmt2 = (v: number | null) => {
+    const rounded = Math.round((v ?? 0) * 100) / 100
+    return new Intl.NumberFormat('en-IN', {
+      style: 'currency',
+      currency: 'INR',
+      minimumFractionDigits: Number.isInteger(rounded) ? 0 : 2,
+      maximumFractionDigits: 2,
+    }).format(rounded)
+  }
+
   const fmtDate = (d: string) =>
     new Intl.DateTimeFormat('en-IN', {
       day: '2-digit',
@@ -88,7 +101,8 @@ export async function GET(
     gst_pct: number | null
     line_total: number | null
     image_url: string | null
-    product: { id: string; hsn_code: string | null } | null
+    custom_description?: string | null
+    product: { id: string; hsn_code: string | null; description?: string | null } | null
   }
 
   type BilledParty = {
@@ -103,7 +117,14 @@ export async function GET(
   }
 
   const items: InvoiceItemWithProduct[] = (invoice.items as InvoiceItemWithProduct[]) ?? []
-  const customer = (invoice.customer as BilledParty | null) ?? (invoice.lead as BilledParty | null)
+  const recordParty = (invoice.customer as BilledParty | null) ?? (invoice.lead as BilledParty | null)
+  // An address block saved on the invoice wins over the live customer record.
+  const savedBilledTo = (invoice as any).billed_to as BilledParty | null
+  const savedShippedTo = (invoice as any).shipped_to as BilledParty | null
+  const customer: BilledParty | null = savedBilledTo?.name?.trim()
+    ? { ...savedBilledTo, email: savedBilledTo.email ?? recordParty?.email ?? null }
+    : recordParty
+  const shipTo: BilledParty | null = savedShippedTo?.name?.trim() ? savedShippedTo : customer
 
   // Freight + payment mode (new optional columns — graceful fallback to 0/null)
   const freightCharges: number = (invoice as any).freight_charges ?? 0
@@ -111,14 +132,31 @@ export async function GET(
   const paymentReference: string = (invoice as any).payment_reference ?? ''
   const cardSurchargePct: number = (invoice as any).card_surcharge_pct ?? 0
 
-  // Totals
-  const subtotal: number = (invoice.subtotal as number) ?? 0
-  const discountTotal: number = (invoice.discount_total as number) ?? 0
-  const gstTotal: number = (invoice.gst_total as number) ?? 0
-  const cgst = gstTotal / 2
-  const sgst = gstTotal / 2
-  // Card surcharge: flat % of post-GST total, then 18% GST on the card fee
-  const itemsGrand      = subtotal - discountTotal + gstTotal + freightCharges
+  // Totals, worked out from the lines so every row adds up to the next.
+  const docTotals = computeDocumentTotals({
+    items,
+    extraCharges: Number((invoice as any).extra_charges ?? 0),
+    extraChargesGstPct: Number((invoice as any).extra_charges_gst_pct ?? 0),
+    freight: freightCharges,
+  })
+  const subtotal = docTotals.gross
+  const discountTotal = docTotals.discount
+  const gstTotal = docTotals.gst
+
+  // CGST + SGST inside Rajasthan, IGST to any other state: the GST type chosen on
+  // the invoice first, otherwise the customer's GSTIN, otherwise their state.
+  const supply = resolveGstSupply({
+    sellerGstin: DEFAULT_SELLER_GSTIN,
+    buyerGstin: customer?.gst_number ?? recordParty?.gst_number ?? '',
+    buyerState: customer?.state ?? recordParty?.state ?? '',
+  })
+  const interState = (normalizeTaxType((invoice as any).tax_type) ?? supply.type) === 'inter'
+  const rate = docTotals.uniformGstPct
+  const rateLabel = (share: number) => (rate !== null ? ` (${Math.round(rate * share * 100) / 100}%)` : '')
+  const terms = parseTerms((invoice as any).terms)
+
+  // Card surcharge: flat % of the bill before it, then 18% GST on the card fee
+  const itemsGrand      = docTotals.grandTotal
   const surchargeBase   = cardSurchargePct > 0 ? itemsGrand * cardSurchargePct / 100 : 0
   const surchargeGst    = surchargeBase > 0 ? surchargeBase * 0.18 : 0
   const cardSurcharge   = surchargeBase
@@ -152,6 +190,12 @@ export async function GET(
             }
             <div>
               <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3">${esc(item.name ?? '—')}</div>
+              ${(() => {
+                const description = (typeof item.custom_description === 'string' ? item.custom_description : item.product?.description ?? '').trim()
+                return description
+                  ? `<div style="font-size:11px;color:#444;margin-top:2px;white-space:pre-line;max-width:260px">${esc(description.length > 400 ? `${description.slice(0, 399)}…` : description)}</div>`
+                  : ''
+              })()}
               ${item.sku ? `<div style="font-size:10px;color:#888;font-family:monospace;margin-top:2px">${esc(item.sku)}</div>` : ''}
             </div>
           </div>
@@ -200,11 +244,11 @@ export async function GET(
        ${(customer.city || customer.state || (customer as any).pincode) ? `<div style="font-size:12px;color:#555;margin-top:2px">${esc([customer.city, customer.state, (customer as any).pincode].filter(Boolean).join(', '))}</div>` : ''}`
     : '<div style="font-size:12px;color:#aaa">—</div>'
 
-  const shipToHtml = customer
-    ? `<div style="font-size:15px;font-weight:700;color:#111">${esc(customer.name)}</div>
-       ${customer.phone ? `<div style="font-size:12px;color:#555;margin-top:3px">📞 ${esc(customer.phone)}</div>` : ''}
-       ${customer.address ? `<div style="font-size:12px;color:#555;margin-top:2px">${esc(customer.address)}</div>` : ''}
-       ${(customer.city || customer.state || (customer as any).pincode) ? `<div style="font-size:12px;color:#555;margin-top:2px">${esc([customer.city, customer.state, (customer as any).pincode].filter(Boolean).join(', '))}</div>` : ''}`
+  const shipToHtml = shipTo
+    ? `<div style="font-size:15px;font-weight:700;color:#111">${esc(shipTo.name)}</div>
+       ${shipTo.phone ? `<div style="font-size:12px;color:#555;margin-top:3px">📞 ${esc(shipTo.phone)}</div>` : ''}
+       ${shipTo.address ? `<div style="font-size:12px;color:#555;margin-top:2px">${esc(shipTo.address)}</div>` : ''}
+       ${(shipTo.city || shipTo.state || shipTo.pincode) ? `<div style="font-size:12px;color:#555;margin-top:2px">${esc([shipTo.city, shipTo.state, shipTo.pincode].filter(Boolean).join(', '))}</div>` : ''}`
     : '<div style="font-size:12px;color:#aaa">—</div>'
 
   const html = `<!DOCTYPE html>
@@ -453,22 +497,36 @@ export async function GET(
   <table class="totals-table">
     <tbody>
       <tr>
-        <td style="color:#555">Subtotal</td>
-        <td>${fmt(subtotal)}</td>
+        <td style="color:#555">Amount</td>
+        <td>${fmt2(subtotal)}</td>
       </tr>
       ${discountTotal > 0 ? `
       <tr>
         <td style="color:#dc2626">Total Discount</td>
-        <td style="color:#dc2626">−${fmt(discountTotal)}</td>
+        <td style="color:#dc2626">−${fmt2(discountTotal)}</td>
+      </tr>` : ''}
+      ${docTotals.extraCharges > 0 ? `
+      <tr>
+        <td style="color:#555">Extra Charges${docTotals.extraChargesGstPct > 0 ? '' : ' (no GST)'}</td>
+        <td>${fmt2(docTotals.extraCharges)}</td>
       </tr>` : ''}
       <tr>
-        <td style="color:#555">CGST (${(gstTotal / subtotal * 50).toFixed(0)}%)</td>
-        <td>${fmt(cgst)}</td>
+        <td style="color:#111;font-weight:600">Subtotal</td>
+        <td style="font-weight:600">${fmt2(docTotals.subTotal)}</td>
+      </tr>
+      ${interState ? `
+      <tr>
+        <td style="color:#555">IGST${rateLabel(1)}</td>
+        <td>${fmt2(gstTotal)}</td>
+      </tr>` : `
+      <tr>
+        <td style="color:#555">CGST${rateLabel(0.5)}</td>
+        <td>${fmt2(gstTotal / 2)}</td>
       </tr>
       <tr>
-        <td style="color:#555">SGST (${(gstTotal / subtotal * 50).toFixed(0)}%)</td>
-        <td>${fmt(sgst)}</td>
-      </tr>
+        <td style="color:#555">SGST${rateLabel(0.5)}</td>
+        <td>${fmt2(gstTotal / 2)}</td>
+      </tr>`}
       ${freightCharges > 0 ? `
       <tr>
         <td style="color:#555">Freight Charges</td>
@@ -489,6 +547,15 @@ export async function GET(
       </tr>
     </tbody>
   </table>
+
+  ${terms.length > 0 ? `
+  <!-- ── Terms ──────────────────────────────────────────────────────────── -->
+  <div style="margin-top:22px;page-break-inside:avoid">
+    <div style="font-size:12px;font-weight:700;color:#111;margin-bottom:4px">Terms and Conditions</div>
+    <ol style="padding-left:18px;font-size:11.5px;color:#444;line-height:1.5">
+      ${terms.map((term) => `<li>${esc(term)}</li>`).join('')}
+    </ol>
+  </div>` : ''}
 
   <!-- ── Footer ─────────────────────────────────────────────────────────── -->
   <div class="footer">

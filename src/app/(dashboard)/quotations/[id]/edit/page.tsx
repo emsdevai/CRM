@@ -6,6 +6,7 @@ import { QuotationEditForm } from '@/components/quotations/quotation-edit-form'
 import type { QuotationItem } from '@/lib/types/database'
 import { quotationLabel } from '@/lib/quotation'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
+import { getDocumentDefaults } from '@/lib/server/company'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -22,7 +23,7 @@ export default async function QuotationEditPage({ params }: PageProps) {
 
   const role = profile?.role ?? 'salesperson'
 
-  const { data: quotation, error } = await getQuotationById(id)
+  const [{ data: quotation, error }, defaults] = await Promise.all([getQuotationById(id), getDocumentDefaults()])
   if (error || !quotation) notFound()
 
   const shortId = quotationLabel(quotation as { id: string; quote_no?: string | null })
@@ -55,6 +56,10 @@ export default async function QuotationEditPage({ params }: PageProps) {
         initialShippedTo={(quotation as any).shipped_to ?? null}
         initialItems={(quotation.items as QuotationItem[]) ?? []}
         isAdmin={role === 'admin'}
+        initialCharges={quotation as unknown as Record<string, unknown>}
+        initialTerms={(quotation as any).terms ?? null}
+        standardTerms={defaults.standardTerms}
+        sellerGstin={defaults.sellerGstin}
       />
     </div>
   )

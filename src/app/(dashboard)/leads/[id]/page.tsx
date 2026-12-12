@@ -42,11 +42,14 @@ export default async function LeadDetailPage({
   if (!profile) redirect('/login')
 
   // ── Salespeople for the edit form (managers only see their own team) ──────
+  // An admin can hand a lead to anyone on the staff list, admins included.
   let salespeopleQuery = supabase
     .from('profiles')
     .select('*')
-    .in('role', ['salesperson', 'manager'])
     .order('name')
+  if (profile.role !== 'admin') {
+    salespeopleQuery = salespeopleQuery.in('role', ['salesperson', 'manager'])
+  }
 
   if (profile.role === 'manager') {
     const teamIds = [user.id, ...(await getTeamMemberIds(user.id))]

@@ -11,6 +11,17 @@ import { updateQuotationFull } from '@/lib/actions/quotations'
 import { searchProducts, searchLeads, searchCustomers } from '@/lib/actions/quotations'
 import { formatCurrency } from '@/lib/utils'
 import { cn } from '@/lib/utils'
+import { computeDocumentTotals } from '@/lib/document-totals'
+import {
+  DocumentChargesFields,
+  DocumentTotalsBox,
+  TermsField,
+  chargesFromRecord,
+  chargesToInput,
+  resolveTaxChoice,
+  termsToInput,
+  type ChargesValue,
+} from '@/components/shared/document-charges'
 import type {
   QuotationItem, QuotationStage, Lead, Customer, Product,
 } from '@/lib/types/database'
@@ -34,6 +45,8 @@ interface EditItem {
   product_id: string | null
   is_custom: boolean
   name: string
+  /** Shown under the product name on the quotation. */
+  description: string
   sku: string
   image_url: string | null
   qty: number
@@ -80,6 +93,12 @@ export interface QuotationEditFormProps {
   initialShippedTo: AddressBlock | null
   initialItems: QuotationItem[]
   isAdmin: boolean
+  /** extra_charges, extra_charges_gst_pct and tax_type as stored on the quotation. */
+  initialCharges?: Record<string, unknown> | null
+  /** Terms saved on this quotation; null = the company's standard terms. */
+  initialTerms?: string | null
+  standardTerms?: string
+  sellerGstin?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -379,6 +398,10 @@ export function QuotationEditForm({
   initialShippedTo,
   initialItems,
   isAdmin,
+  initialCharges,
+  initialTerms,
+  standardTerms = '',
+  sellerGstin,
 }: QuotationEditFormProps) {
   const router = useRouter()
 
@@ -394,6 +417,8 @@ export function QuotationEditForm({
   const [notes,    setNotes]    = useState(initialNotes)
   const [stage,    setStage]    = useState<QuotationStage>(initialStage)
   const [freight,  setFreight]  = useState(initialFreightCharges)
+  const [charges,  setCharges]  = useState<ChargesValue>(() => chargesFromRecord(initialCharges))
+  const [terms,    setTerms]    = useState(initialTerms?.trim() ? initialTerms : standardTerms)
 
   // Address blocks
   const [billedTo,     setBilledTo]     = useState<AddressBlock>(initialBilledTo ?? EMPTY_ADDRESS)
@@ -407,6 +432,9 @@ export function QuotationEditForm({
       product_id: item.product_id,
       is_custom: item.is_custom ?? false,
       name: item.name ?? '',
+      // A description saved on the line wins; otherwise start from the product's own.
+      description: item.custom_description
+        ?? ((item as QuotationItem & { product?: { description?: string | null } | null }).product?.description ?? ''),
       sku: item.sku ?? '',
       image_url: item.image_url,
       qty: item.qty ?? 1,
@@ -428,7 +456,8 @@ export function QuotationEditForm({
     setItems((prev) => [...prev, {
       _key: `new-${Date.now()}-${Math.random()}`,
       product_id: p.id, is_custom: false,
-      name: p.name, sku: p.sku, image_url: p.image_url,
+      name: p.name, description: ((p as Product & { description?: string | null }).description ?? '').trim(),
+      sku: p.sku, image_url: p.image_url,
       qty: 1, unit_price: p.price, discount_pct: 0, gst_pct: p.gst_pct,
     }])
   }
@@ -442,14 +471,14 @@ export function QuotationEditForm({
   }
 
   // Totals
-  const totals = items.reduce(
-    (acc, item) => {
-      const c = calcItem(item)
-      return { subtotal: acc.subtotal + c.lineBase, discount: acc.discount + c.lineDiscount, gst: acc.gst + c.gstAmt, grand: acc.grand + c.lineTotal }
-    },
-    { subtotal: 0, discount: 0, gst: 0, grand: 0 },
-  )
-  const grandWithFreight = totals.grand + freight
+  const totals = computeDocumentTotals({
+    items,
+    extraCharges: charges.extraCharges,
+    extraChargesGstPct: charges.extraGst ? charges.extraGstPct : 0,
+    freight,
+  })
+  // CGST + SGST or IGST: the choice on the form, else the state on the billing address.
+  const taxChoice = resolveTaxChoice(charges.taxType, { gstin: billedTo.gst_number, state: billedTo.state }, sellerGstin)
 
   async function handleSave() {
     if (items.length === 0) { toast.error('Add at least one item'); return }
@@ -461,11 +490,14 @@ export function QuotationEditForm({
       notes: notes || null,
       stage: isAdmin ? stage : undefined,
       freight_charges: freight,
+      ...chargesToInput(charges),
+      terms: termsToInput(terms, standardTerms),
       billed_to:  billedTo  as unknown as Record<string, string>,
       shipped_to: (sameAsBilling ? billedTo : shippedTo) as unknown as Record<string, string>,
       items: items.map((item) => ({
         product_id: item.product_id,
         is_custom: item.is_custom,
+        custom_description: item.description.trim(),
         name: item.name,
         sku: item.sku,
         image_url: item.image_url ?? undefined,
@@ -601,6 +633,14 @@ export function QuotationEditForm({
                   </button>
                 </div>
 
+                <div>
+                  <label className="text-xs text-zinc-500 mb-1 block">Description (shown on the quotation)</label>
+                  <textarea rows={2} value={item.description} maxLength={600}
+                    onChange={(e) => updateItem(item._key, 'description', e.target.value)}
+                    placeholder="Size, colour, material, finish…"
+                    className={cn(inputCls, 'resize-y text-xs leading-snug')} disabled={saving} />
+                </div>
+
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div>
                     <label className="text-xs text-zinc-500 mb-1 block">Qty</label>
@@ -642,45 +682,24 @@ export function QuotationEditForm({
         </div>
       </div>
 
-      {/* ── Totals + Freight ─────────────────────────────────────────────── */}
-      <div className="flex flex-col items-end gap-3">
-        {/* Freight charges */}
-        <div className="flex items-center gap-3 w-full sm:w-80">
-          <div className="flex items-center gap-2 text-sm text-zinc-600 w-32 flex-shrink-0">
-            <Truck className="w-4 h-4" /> Freight
-          </div>
-          <input type="number" min="0" step="100" value={freight}
-            onChange={(e) => setFreight(Math.max(0, Number(e.target.value)))}
-            className={cn(inputCls, 'flex-1')} disabled={saving} />
+      {/* ── Charges, GST type, terms ─────────────────────────────────────── */}
+      <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-5">
+        <h2 className="text-sm font-semibold text-zinc-800">Charges and GST</h2>
+        <DocumentChargesFields value={charges} onChange={setCharges} resolved={taxChoice} disabled={saving} />
+        <div className="sm:w-1/2 sm:pr-2">
+          <label htmlFor="freight-charges" className="flex items-center gap-1.5 text-xs font-medium text-zinc-500 mb-1.5">
+            <Truck className="w-3.5 h-3.5" /> Freight / Delivery Charges (optional)
+          </label>
+          <input id="freight-charges" type="number" min="0" step="100" value={freight || ''}
+            onChange={(e) => setFreight(Math.max(0, Number(e.target.value) || 0))}
+            placeholder="0" className={inputCls} disabled={saving} />
         </div>
+        <TermsField value={terms} onChange={setTerms} standardTerms={standardTerms} disabled={saving} />
+      </div>
 
-        {/* Totals */}
-        <div className="w-full sm:w-80 text-sm divide-y divide-zinc-100 border border-zinc-200 rounded-xl overflow-hidden">
-          <div className="flex justify-between px-4 py-2">
-            <span className="text-zinc-500">Subtotal</span>
-            <span className="font-medium">{formatCurrency(totals.subtotal)}</span>
-          </div>
-          {totals.discount > 0 && (
-            <div className="flex justify-between px-4 py-2">
-              <span className="text-zinc-500">Discount</span>
-              <span className="font-medium text-red-600">−{formatCurrency(totals.discount)}</span>
-            </div>
-          )}
-          <div className="flex justify-between px-4 py-2">
-            <span className="text-zinc-500">GST</span>
-            <span className="font-medium">{formatCurrency(totals.gst)}</span>
-          </div>
-          {freight > 0 && (
-            <div className="flex justify-between px-4 py-2">
-              <span className="text-zinc-500">Freight</span>
-              <span className="font-medium">{formatCurrency(freight)}</span>
-            </div>
-          )}
-          <div className="flex justify-between px-4 py-3 bg-zinc-50">
-            <span className="font-bold text-zinc-900">Grand Total</span>
-            <span className="font-bold text-lg text-zinc-900">{formatCurrency(grandWithFreight)}</span>
-          </div>
-        </div>
+      {/* ── Totals ───────────────────────────────────────────────────────── */}
+      <div className="flex justify-end">
+        <DocumentTotalsBox totals={totals} interState={taxChoice.interState} className="sm:w-80 max-w-none" />
       </div>
 
       {/* ── Actions ──────────────────────────────────────────────────────── */}

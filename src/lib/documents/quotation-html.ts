@@ -5,9 +5,12 @@
 // QTY · RATE · DISCOUNT · TAXABLE · GST % · GST AMT · TOTAL, then CGST + SGST for
 // a sale inside the state or IGST for a sale to another state.
 //
-// Pure function: data in, a complete HTML page out. No imports, so it can be
-// rendered and checked outside the app. Every dynamic value is HTML-escaped.
+// Pure function: data in, a complete HTML page out. Its only import is the shared
+// totals arithmetic, so it can be rendered and checked outside the app. Every
+// dynamic value is HTML-escaped.
 // =============================================================================
+
+import { computeDocumentTotals } from '../document-totals'
 
 export interface QuotationDocItem {
   name: string | null
@@ -42,6 +45,8 @@ export interface QuotationDocCompany {
   email: string
   phone: string
   website: string
+  /** Opens the showroom in a maps app when the address in the footer is clicked. */
+  mapUrl?: string
   /** Left logo (product brand) and right logo (company). Empty string hides it. */
   brandLogoSrc: string
   companyLogoSrc: string
@@ -54,6 +59,10 @@ export interface QuotationDocInput {
   party: QuotationDocParty | null
   items: QuotationDocItem[]
   freight: number
+  /** Packing / loading / installation and the like, shown before the Sub Total. */
+  extraCharges?: number | null
+  /** GST rate on the extra charges; 0 or empty = no GST on them. */
+  extraChargesGstPct?: number | null
   notes?: string | null
   terms: string[]
   company: QuotationDocCompany
@@ -112,6 +121,17 @@ function safeImageSrc(src: string | null | undefined): string | null {
   return null
 }
 
+/** Only an http(s) address may be used as a link. */
+function safeLink(url: string | null | undefined): string | null {
+  const trimmed = (url ?? '').trim()
+  return /^https?:\/\/[^\s"'<>]+$/i.test(trimmed) ? trimmed : null
+}
+
+/** A Google Maps search for the showroom: opens the maps app on a phone. */
+export function mapSearchUrl(place: string): string {
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(place)}`
+}
+
 /** Indian digit grouping; paise only when the amount has them (6,750 · 45,500.50). */
 function money(value: number): string {
   const rounded = Math.round(value * 100) / 100
@@ -134,48 +154,56 @@ export interface QuotationTotals {
   gross: number
   /** Total discount given across the lines. */
   discount: number
-  /** Sum of line prices after discount, before GST (the taxable value). */
+  /** Sum of line prices after discount, before GST. */
   total: number
+  /** Packing / loading / installation and the like, before GST. */
+  extraCharges: number
+  extraChargesGstPct: number
+  /** total + extraCharges: everything before GST and freight. */
+  taxable: number
+  /** GST on the items and, when a rate is set for them, on the extra charges. */
   gst: number
   freight: number
-  /** total + freight */
+  /** taxable + freight (the last line when GST is shown as EXTRA) */
   subTotal: number
-  /** total + gst + freight */
+  /** taxable + gst + freight */
   grandTotal: number
-  /** The single GST rate when every line shares it, otherwise null. */
+  /** The single GST rate when everything that is taxed shares it, otherwise null. */
   uniformGstPct: number | null
 }
 
-export function computeQuotationTotals(items: QuotationDocItem[], freight: number): QuotationTotals {
-  let gross = 0
-  let total = 0
-  let gst = 0
-  const rates = new Set<number>()
-  for (const item of items) {
-    const base = (item.qty ?? 0) * (item.unit_price ?? 0)
-    const taxable = base - base * ((item.discount_pct ?? 0) / 100)
-    const rate = item.gst_pct ?? 0
-    gross += base
-    total += taxable
-    gst += taxable * (rate / 100)
-    rates.add(rate)
-  }
-  const safeFreight = Number.isFinite(freight) && freight > 0 ? freight : 0
+export function computeQuotationTotals(
+  items: QuotationDocItem[],
+  freight: number,
+  extra: { amount?: number | null; gstPct?: number | null } = {},
+): QuotationTotals {
+  const totals = computeDocumentTotals({
+    items,
+    freight,
+    extraCharges: extra.amount,
+    extraChargesGstPct: extra.gstPct,
+  })
   return {
-    gross,
-    discount: gross - total,
-    total,
-    gst,
-    freight: safeFreight,
-    subTotal: total + safeFreight,
-    grandTotal: total + gst + safeFreight,
-    uniformGstPct: rates.size === 1 ? [...rates][0] : null,
+    gross: totals.gross,
+    discount: totals.discount,
+    total: totals.itemsTaxable,
+    extraCharges: totals.extraCharges,
+    extraChargesGstPct: totals.extraChargesGstPct,
+    taxable: totals.subTotal,
+    gst: totals.gst,
+    freight: totals.freight,
+    subTotal: totals.subTotal + totals.freight,
+    grandTotal: totals.grandTotal,
+    uniformGstPct: totals.uniformGstPct,
   }
 }
 
 export function renderQuotationHtml(input: QuotationDocInput): string {
   const { company, party } = input
-  const totals = computeQuotationTotals(input.items, input.freight)
+  const totals = computeQuotationTotals(input.items, input.freight, {
+    amount: input.extraCharges,
+    gstPct: input.extraChargesGstPct,
+  })
   const extra = input.gstMode === 'extra'
   const interState = input.taxType === 'inter'
   const fullRate = totals.uniformGstPct !== null ? ` ${pct(totals.uniformGstPct)}%` : ''
@@ -251,6 +279,12 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
             : ''
         }
         <tr><td>Total</td><td>${money(totals.total)}</td></tr>
+        ${
+          totals.extraCharges > 0
+            ? `<tr><td>Extra Charges${!extra && totals.extraChargesGstPct === 0 ? ' <span class="aside">(no GST)</span>' : ''}</td><td>${money(totals.extraCharges)}</td></tr>
+        ${extra ? '' : `<tr class="sub"><td>Sub Total</td><td>${money(totals.taxable)}</td></tr>`}`
+            : ''
+        }
         ${taxRows}
         ${totals.freight > 0 ? `<tr><td>Freight</td><td>${money(totals.freight)}</td></tr>` : ''}
         <tr class="final"><td>${extra ? 'Sub Total' : 'Grand Total'}</td><td>${money(extra ? totals.subTotal : totals.grandTotal)}</td></tr>`
@@ -259,6 +293,10 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
   const link = (gst: 'extra' | 'included', tax: 'intra' | 'inter') =>
     `?gst=${gst}&amp;tax=${tax === 'inter' ? 'igst' : 'cgst-sgst'}`
   const currentTax = interState ? 'inter' : 'intra'
+
+  // Links in the footer work in the saved PDF as well as on screen.
+  const mapUrl = safeLink(company.mapUrl) ?? (company.address ? mapSearchUrl(`${company.name}, ${company.address}`) : null)
+  const websiteUrl = safeLink(/^https?:\/\//i.test(company.website) ? company.website : `https://${company.website}`)
 
   const brandLogo = safeImageSrc(company.brandLogoSrc)
   const companyLogo = safeImageSrc(company.companyLogoSrc)
@@ -368,6 +406,8 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
     table.totals td:first-child { padding-right: 16mm; }
     table.totals td:last-child { text-align: right; min-width: 24mm; }
     table.totals tr.final td { font-weight: 700; padding-top: 4.5mm; }
+    table.totals tr.sub td { font-weight: 600; border-top: 1px solid var(--rule); }
+    table.totals .aside { font-size: 10.5px; color: #555; letter-spacing: 0; }
     table.totals { break-inside: avoid; page-break-inside: avoid; }
 
     .spacer { flex: 1; min-height: 4mm; }
@@ -386,6 +426,7 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
       padding: 2.2mm 8mm 2.6mm; font-size: 11.5px; text-align: center;
     }
     .footer .row { display: flex; flex-wrap: wrap; justify-content: space-around; gap: 1mm 8mm; margin-top: .6mm; }
+    .footer a { color: inherit; text-decoration: none; }
     .footer svg { width: 3.4mm; height: 3.4mm; vertical-align: -0.6mm; margin-right: 1.6mm; fill: none; stroke: #fff; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
 
     /* A small top margin on every printed page keeps continuation pages off the paper edge. */
@@ -484,13 +525,13 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
       <div class="footer">
         ${
           company.address
-            ? `<div><svg viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>${escapeHtml(company.address)}</div>`
+            ? `<div>${mapUrl ? `<a href="${escapeHtml(mapUrl)}" target="_blank" rel="noopener noreferrer" title="Open in Google Maps">` : ''}<svg viewBox="0 0 24 24"><path d="M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z"/><circle cx="12" cy="10" r="3"/></svg>${escapeHtml(company.address)}${mapUrl ? '</a>' : ''}</div>`
             : ''
         }
         <div class="row">
-          ${company.email ? `<span><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>${escapeHtml(company.email)}</span>` : ''}
-          ${company.phone ? `<span><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/></svg>${escapeHtml(company.phone)}</span>` : ''}
-          ${company.website ? `<span><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 0 20 15.3 15.3 0 0 1 0-20Z"/></svg>${escapeHtml(company.website)}</span>` : ''}
+          ${company.email ? `<span><a href="mailto:${escapeHtml(company.email)}"><svg viewBox="0 0 24 24"><rect x="2" y="4" width="20" height="16" rx="2"/><path d="m22 7-10 6L2 7"/></svg>${escapeHtml(company.email)}</a></span>` : ''}
+          ${company.phone ? `<span><a href="tel:${escapeHtml(company.phone.replace(/[^0-9+]/g, ''))}"><svg viewBox="0 0 24 24"><path d="M22 16.9v3a2 2 0 0 1-2.2 2 19.8 19.8 0 0 1-8.6-3.1 19.5 19.5 0 0 1-6-6A19.8 19.8 0 0 1 2.1 4.2 2 2 0 0 1 4.1 2h3a2 2 0 0 1 2 1.7c.1 1 .4 1.9.7 2.8a2 2 0 0 1-.5 2.1L8.1 9.9a16 16 0 0 0 6 6l1.3-1.3a2 2 0 0 1 2.1-.4c.9.3 1.8.6 2.8.7a2 2 0 0 1 1.7 2Z"/></svg>${escapeHtml(company.phone)}</a></span>` : ''}
+          ${company.website ? `<span>${websiteUrl ? `<a href="${escapeHtml(websiteUrl)}" target="_blank" rel="noopener noreferrer">` : ''}<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><path d="M2 12h20M12 2a15.3 15.3 0 0 1 0 20 15.3 15.3 0 0 1 0-20Z"/></svg>${escapeHtml(company.website)}${websiteUrl ? '</a>' : ''}</span>` : ''}
         </div>
       </div>
     </div>

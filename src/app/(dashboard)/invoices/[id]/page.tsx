@@ -15,6 +15,10 @@ import { DeliveryStatusBadge, DueLabel } from '@/components/deliveries/delivery-
 import { formatDay12, toISTDate, todayIST } from '@/lib/utils/dates'
 import { quotationLabel } from '@/lib/quotation'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
+import { getDocumentDefaults } from '@/lib/server/company'
+import { computeDocumentTotals, parseTerms } from '@/lib/document-totals'
+import { chargesFromRecord, resolveTaxChoice } from '@/lib/document-charges'
+import { DocumentTotalsBox } from '@/components/shared/document-charges'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -30,11 +34,8 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   const { profile: profileData } = await getCurrentUserProfile()
   const role = profileData?.role ?? 'salesperson'
 
-  const { data: invoice, error } = await getInvoiceById(id)
+  const [{ data: invoice, error }, defaults] = await Promise.all([getInvoiceById(id), getDocumentDefaults()])
   if (error || !invoice) notFound()
-
-  const cgst = (invoice.gst_total ?? 0) / 2
-  const sgst = (invoice.gst_total ?? 0) / 2
 
   // Optional columns
   const freightCharges: number   = (invoice as any).freight_charges   ?? 0
@@ -43,8 +44,26 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   const paymentCardType: string  = (invoice as any).payment_card_type ?? ''
   const cardSurchargePct: number = (invoice as any).card_surcharge_pct ?? 0
   const paymentMeta: Record<string, string> = (invoice as any).payment_meta ?? {}
-  // Card surcharge: flat % of post-GST total + 18% GST on the card fee
-  const itemsGrand    = (invoice.subtotal ?? 0) - (invoice.discount_total ?? 0) + (invoice.gst_total ?? 0) + freightCharges
+  // Extra charges, GST type and terms (blank until migration 0017 has been run).
+  const record = invoice as unknown as Record<string, any>
+  const charges = chargesFromRecord(record)
+  const docTotals = computeDocumentTotals({
+    items: (invoice.items as any[]) ?? [],
+    extraCharges: charges.extraCharges,
+    extraChargesGstPct: charges.extraGst ? charges.extraGstPct : 0,
+    freight: freightCharges,
+  })
+  const taxChoice = resolveTaxChoice(
+    charges.taxType,
+    {
+      gstin: record.billed_to?.gst_number || record.customer?.gst_number,
+      state: record.billed_to?.state || record.customer?.state || record.lead?.state,
+    },
+    defaults.sellerGstin,
+  )
+  const invoiceTerms = parseTerms(record.terms)
+  // Card surcharge: flat % of the bill before it + 18% GST on the card fee
+  const itemsGrand    = docTotals.grandTotal
   const surchargeBase = cardSurchargePct > 0 ? itemsGrand * cardSurchargePct / 100 : 0
   const surchargeGst  = surchargeBase > 0 ? surchargeBase * 0.18 : 0
   const cardSurcharge = surchargeBase
@@ -81,7 +100,8 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
     discount_pct: number | null
     gst_pct: number | null
     line_total: number | null
-    product?: { id: string; hsn_code: string | null } | null
+    custom_description?: string | null
+    product?: { id: string; hsn_code: string | null; description?: string | null } | null
     hsn_code?: string | null
   }
 
@@ -269,6 +289,7 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
             invoiceId={id}
             invoiceItems={items.map((item) => ({
               product_id: item.product?.id ?? null,
+              custom_description: item.custom_description ?? null,
               name:        item.name         ?? '',
               sku:         item.sku          ?? '',
               image_url:   item.image_url    ?? null,
@@ -329,7 +350,14 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
                             <Package className="w-3.5 h-3.5 text-zinc-400" />
                           )}
                         </div>
-                        <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{item.name ?? '—'}</span>
+                        <div>
+                          <span className="text-sm font-medium text-zinc-900 dark:text-zinc-100">{item.name ?? '—'}</span>
+                          {(item.custom_description ?? item.product?.description) && (
+                            <p className="text-xs text-zinc-500 whitespace-pre-line max-w-xs mt-0.5">
+                              {item.custom_description ?? item.product?.description}
+                            </p>
+                          )}
+                        </div>
                       </div>
                     </td>
                     <td className="px-4 py-3 text-center text-xs font-mono text-zinc-500">
@@ -407,50 +435,37 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
 
         {/* Totals summary */}
         <div className="flex justify-end px-6 py-5 border-t border-zinc-100 dark:border-zinc-800">
-          <div className="w-72 text-sm space-y-0 divide-y divide-zinc-100 dark:divide-zinc-800">
-            <div className="flex justify-between py-2">
-              <span className="text-zinc-500">Subtotal</span>
-              <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(invoice.subtotal ?? 0)}</span>
-            </div>
-            {(invoice.discount_total ?? 0) > 0 && (
-              <div className="flex justify-between py-2">
-                <span className="text-zinc-500">Total Discount</span>
-                <span className="font-medium text-red-600">−{formatCurrency(invoice.discount_total ?? 0)}</span>
-              </div>
-            )}
-            <div className="flex justify-between py-2">
-              <span className="text-zinc-500">CGST</span>
-              <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(cgst)}</span>
-            </div>
-            <div className="flex justify-between py-2">
-              <span className="text-zinc-500">SGST</span>
-              <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(sgst)}</span>
-            </div>
-            {freightCharges > 0 && (
-              <div className="flex justify-between py-2">
-                <span className="text-zinc-500">Freight</span>
-                <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(freightCharges)}</span>
-              </div>
-            )}
+          <DocumentTotalsBox
+            totals={docTotals}
+            interState={taxChoice.interState}
+            grandTotal={invoice.grand_total ?? 0}
+            className="sm:w-80 max-w-none"
+          >
             {cardSurcharge > 0 && (
-              <div className="flex justify-between py-2">
+              <div className="flex justify-between px-4 py-2.5">
                 <span className="text-zinc-500">Card Charge ({cardSurchargePct}%)</span>
                 <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(cardSurcharge)}</span>
               </div>
             )}
             {surchargeGst > 0 && (
-              <div className="flex justify-between py-2">
+              <div className="flex justify-between px-4 py-2.5">
                 <span className="text-zinc-500">GST on Card Charge (18%)</span>
                 <span className="font-medium text-zinc-900 dark:text-zinc-100">{formatCurrency(surchargeGst)}</span>
               </div>
             )}
-            <div className="flex justify-between py-3.5 bg-zinc-50 dark:bg-zinc-800/60 rounded-lg px-3 -mx-1 mt-2">
-              <span className="font-bold text-zinc-900 dark:text-zinc-100 text-base">Grand Total</span>
-              <span className="font-bold text-2xl text-zinc-900 dark:text-zinc-100">{formatCurrency(invoice.grand_total ?? 0)}</span>
-            </div>
-          </div>
+          </DocumentTotalsBox>
         </div>
       </div>
+
+      {/* ── Terms printed on this invoice ──────────────────────────── */}
+      {invoiceTerms.length > 0 && (
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-5">
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-2">Terms and Conditions</h2>
+          <ol className="list-decimal pl-5 space-y-0.5 text-sm text-zinc-600 dark:text-zinc-400">
+            {invoiceTerms.map((term, index) => <li key={index}>{term}</li>)}
+          </ol>
+        </div>
+      )}
 
       {/* ── Quotation link ─────────────────────────────────────────── */}
       {(() => {

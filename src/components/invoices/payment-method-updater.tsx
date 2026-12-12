@@ -14,6 +14,7 @@ interface Props {
   invoiceId: string
   invoiceItems: Array<{
     product_id?: string | null
+    custom_description?: string | null
     name: string
     sku?: string | null
     image_url?: string | null

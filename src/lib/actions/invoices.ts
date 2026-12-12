@@ -3,7 +3,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import type { Invoice, InvoiceWithItems, PaymentStatus } from '@/lib/types/database'
-import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
+import { getCurrentUserProfile, getRequestUser, isMissingColumnError } from '@/lib/server/context'
+import { computeDocumentTotals, documentExtraColumns, EXTRAS_SETUP_MESSAGE } from '@/lib/document-totals'
 
 // ---------------------------------------------------------------------------
 // READ
@@ -84,7 +85,7 @@ export async function getInvoiceById(id: string): Promise<{
       .select(
         `
         *,
-        items:invoice_items(*, product:products(id, hsn_code)),
+        items:invoice_items(*, product:products(id, hsn_code, description)),
         customer:customers(id, name, customer_number, phone, email, address, city, state, gst_number, pincode),
         salesperson:profiles!invoices_salesperson_id_fkey(id, name, phone),
         quotation:quotations(*)
@@ -152,6 +153,8 @@ export async function getInvoiceStats() {
 
 export interface InvoiceItemInput {
   product_id?: string | null
+  /** The description shown under the product name on the invoice. */
+  custom_description?: string | null
   name: string
   sku?: string | null
   image_url?: string | null
@@ -168,6 +171,10 @@ export async function updateInvoiceFull(
     invoice_date?: string
     notes?: string | null
     freight_charges?: number
+    extra_charges?: number
+    extra_charges_gst_pct?: number
+    tax_type?: 'intra' | 'inter' | null
+    terms?: string | null
     payment_method?: string | null
     payment_card_type?: string | null
     card_surcharge_pct?: number
@@ -197,18 +204,40 @@ export async function updateInvoiceFull(
       return { ...item, lineBase, lineDiscount, taxable, gstAmt, lineTotal: taxable + gstAmt }
     })
 
-    const subtotal      = calculated.reduce((s, i) => s + i.lineBase,     0)
-    const discountTotal = calculated.reduce((s, i) => s + i.lineDiscount, 0)
-    const itemsGstTotal = calculated.reduce((s, i) => s + i.gstAmt,       0)
-    const itemsGrand    = calculated.reduce((s, i) => s + i.lineTotal,    0)
-    // Freight charges
-    const freightCharges = input.freight_charges ?? 0
-    // Card surcharge: flat % of post-GST total (incl. freight), then 18% GST applied on the card fee
-    const surchargePct   = input.card_surcharge_pct ?? 0
-    const surchargeBase  = surchargePct > 0 ? (itemsGrand + freightCharges) * surchargePct / 100 : 0
+    // Anything this call does not mention keeps the value already on the invoice,
+    // so saving only the payment details cannot drop the freight or extra charges
+    // out of the grand total.
+    const { data: current, error: readErr } = await supabase.from('invoices').select('*').eq('id', id).maybeSingle()
+    if (readErr) return { error: readErr.message }
+    if (!current) return { error: 'Invoice not found' }
+    const stored = current as Record<string, any>
+
+    const extrasTouched =
+      input.extra_charges !== undefined || input.extra_charges_gst_pct !== undefined ||
+      input.tax_type !== undefined || input.terms !== undefined
+    const extraInput = {
+      extra_charges: input.extra_charges ?? Number(stored.extra_charges ?? 0),
+      extra_charges_gst_pct: input.extra_charges_gst_pct ?? Number(stored.extra_charges_gst_pct ?? 0),
+      tax_type: input.tax_type !== undefined ? input.tax_type : (stored.tax_type ?? null),
+      terms: input.terms !== undefined ? input.terms : (stored.terms ?? null),
+    }
+
+    const docTotals = computeDocumentTotals({
+      items: input.items,
+      extraCharges: extraInput.extra_charges,
+      extraChargesGstPct: extraInput.extra_charges_gst_pct,
+      freight: input.freight_charges ?? Number(stored.freight_charges ?? 0),
+    })
+    const subtotal       = docTotals.gross
+    const discountTotal  = docTotals.discount
+    const freightCharges = docTotals.freight
+    // Card surcharge: flat % of the bill (items + extra charges + GST + freight), then 18% GST on the card fee
+    const surchargePct   = input.card_surcharge_pct ?? Number(stored.card_surcharge_pct ?? 0)
+    const surchargeBase  = surchargePct > 0 ? docTotals.grandTotal * surchargePct / 100 : 0
     const surchargeGst   = surchargeBase > 0 ? Math.round(surchargeBase * 18) / 100 : 0
-    const gstTotal       = itemsGstTotal  // items GST only; card surcharge GST stored in grand_total
-    const grandTotal     = itemsGrand + freightCharges + surchargeBase + surchargeGst
+    const gstTotal       = docTotals.gst  // items + extra charges; card surcharge GST lives in grand_total only
+    const grandTotal     = docTotals.grandTotal + surchargeBase + surchargeGst
+    const extras = documentExtraColumns(extraInput, docTotals)
 
     // Update invoice header
     const headerUpdate: Record<string, unknown> = {
@@ -225,27 +254,40 @@ export async function updateInvoiceFull(
     if (input.billed_to          !== undefined) headerUpdate.billed_to           = input.billed_to
     if (input.shipped_to         !== undefined) headerUpdate.shipped_to          = input.shipped_to
 
-    const { error: invErr } = await supabase.from('invoices').update(headerUpdate).eq('id', id)
+    let { error: invErr } = await supabase
+      .from('invoices')
+      .update(extrasTouched ? { ...headerUpdate, ...extras.columns } : headerUpdate)
+      .eq('id', id)
+    // Migration 0017 not run yet: carry on without its columns if none was used.
+    if (invErr && extrasTouched && isMissingColumnError(invErr)) {
+      if (extras.used) return { error: EXTRAS_SETUP_MESSAGE }
+      ;({ error: invErr } = await supabase.from('invoices').update(headerUpdate).eq('id', id))
+    }
     if (invErr) return { error: invErr.message }
 
     // Replace line items
     await supabase.from('invoice_items').delete().eq('invoice_id', id)
 
     if (calculated.length > 0) {
-      const { error: itemsErr } = await supabase.from('invoice_items').insert(
-        calculated.map((item) => ({
-          invoice_id: id,
-          product_id: item.product_id ?? null,
-          name: item.name,
-          sku: item.sku ?? '',
-          image_url: item.image_url ?? null,
-          qty: item.qty,
-          unit_price: item.unit_price,
-          discount_pct: item.discount_pct,
-          gst_pct: item.gst_pct,
-          line_total: item.lineTotal,
-        })),
+      const rows = calculated.map((item) => ({
+        invoice_id: id,
+        product_id: item.product_id ?? null,
+        name: item.name,
+        sku: item.sku ?? '',
+        image_url: item.image_url ?? null,
+        qty: item.qty,
+        unit_price: item.unit_price,
+        discount_pct: item.discount_pct,
+        gst_pct: item.gst_pct,
+        line_total: item.lineTotal,
+      }))
+      let { error: itemsErr } = await supabase.from('invoice_items').insert(
+        rows.map((row, index) => ({ ...row, custom_description: calculated[index].custom_description ?? null })),
       )
+      // Migration 0017 not run yet: save the lines without the description column.
+      if (itemsErr && isMissingColumnError(itemsErr)) {
+        ;({ error: itemsErr } = await supabase.from('invoice_items').insert(rows))
+      }
       if (itemsErr) return { error: itemsErr.message }
     }
 

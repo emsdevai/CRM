@@ -28,6 +28,7 @@ import { getDeliverySummary } from '@/lib/actions/deliveries'
 import { DeliveriesWidget } from '@/components/deliveries/deliveries-widget'
 import { formatCurrency, formatDate, formatRelativeTime, getInitials } from '@/lib/utils'
 import type { Lead, Invoice, Profile, Product } from '@/lib/types/database'
+import { BUSINESS_TIME_ZONE } from '@/lib/utils/dates'
 
 // ---------------------------------------------------------------------------
 // Category fill colours matching FURNITURE_CATEGORIES
@@ -47,7 +48,10 @@ const CATEGORY_COLORS: Record<string, string> = {
 // Time-aware greeting
 // ---------------------------------------------------------------------------
 function getGreeting(name: string | null): string {
-  const hour = new Date().getHours()
+  // The server's clock is not in India: read the hour in IST, whatever the machine.
+  const hour = Number(
+    new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: BUSINESS_TIME_ZONE }).format(new Date()),
+  )
   const first = name?.split(' ')[0] ?? 'there'
   if (hour < 12) return `Good morning, ${first}`
   if (hour < 17) return `Good afternoon, ${first}`

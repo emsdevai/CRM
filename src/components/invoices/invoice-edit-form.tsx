@@ -10,6 +10,16 @@ import { searchProducts, searchCustomers } from '@/lib/actions/quotations'
 import { formatCurrency } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import type { InvoiceItem, Customer, Product } from '@/lib/types/database'
+import { computeDocumentTotals } from '@/lib/document-totals'
+import {
+  DocumentChargesFields,
+  DocumentTotalsBox,
+  TermsField,
+  chargesFromRecord,
+  chargesToInput,
+  resolveTaxChoice,
+  type ChargesValue,
+} from '@/components/shared/document-charges'
 
 // ---------------------------------------------------------------------------
 // Constants
@@ -24,6 +34,8 @@ interface EditItem {
   _key: string
   product_id: string | null
   name: string
+  /** Shown under the product name on the invoice. */
+  description: string
   sku: string
   image_url: string | null
   qty: number
@@ -82,6 +94,12 @@ interface InvoiceEditFormProps {
   initialBilledTo: AddressBlock | null
   initialShippedTo: AddressBlock | null
   initialItems: InvoiceItem[]
+  /** extra_charges, extra_charges_gst_pct and tax_type as stored on the invoice. */
+  initialCharges?: Record<string, unknown> | null
+  /** Terms printed on this invoice; empty = none. */
+  initialTerms?: string | null
+  standardTerms?: string
+  sellerGstin?: string
 }
 
 // ---------------------------------------------------------------------------
@@ -425,6 +443,10 @@ export function InvoiceEditForm({
   initialBilledTo,
   initialShippedTo,
   initialItems,
+  initialCharges,
+  initialTerms,
+  standardTerms = '',
+  sellerGstin,
 }: InvoiceEditFormProps) {
   const router = useRouter()
 
@@ -433,6 +455,8 @@ export function InvoiceEditForm({
   const [customerName,    setCustomerName]    = useState<string | null>(initialCustomerName)
   const [invoiceDate,     setInvoiceDate]     = useState(initialDate.slice(0, 10))
   const [freightCharges,  setFreightCharges]  = useState<number>(initialFreightCharges)
+  const [charges,         setCharges]         = useState<ChargesValue>(() => chargesFromRecord(initialCharges))
+  const [terms,           setTerms]           = useState(initialTerms ?? '')
   const [saving,          setSaving]          = useState(false)
 
   // Address blocks
@@ -453,6 +477,8 @@ export function InvoiceEditForm({
       _key: item.id,
       product_id: item.product_id,
       name: item.name ?? '',
+      description: (item as InvoiceItem & { custom_description?: string | null }).custom_description
+        ?? ((item as InvoiceItem & { product?: { description?: string | null } | null }).product?.description ?? ''),
       sku: item.sku ?? '',
       image_url: item.image_url,
       qty: item.qty ?? 1,
@@ -475,7 +501,9 @@ export function InvoiceEditForm({
   function addProduct(p: Product) {
     setItems((prev) => [...prev, {
       _key: `new-${Date.now()}-${Math.random()}`,
-      product_id: p.id, name: p.name, sku: p.sku, image_url: p.image_url,
+      product_id: p.id, name: p.name,
+      description: ((p as Product & { description?: string | null }).description ?? '').trim(),
+      sku: p.sku, image_url: p.image_url,
       qty: 1, unit_price: p.price, discount_pct: 0, gst_pct: p.gst_pct,
     }])
   }
@@ -489,22 +517,24 @@ export function InvoiceEditForm({
   }
 
   // Totals
-  const totals = items.reduce(
-    (acc, item) => {
-      const c = calcItem(item)
-      return { subtotal: acc.subtotal + c.lineBase, discount: acc.discount + c.lineDiscount, gst: acc.gst + c.gstAmt, grand: acc.grand + c.lineTotal }
-    },
-    { subtotal: 0, discount: 0, gst: 0, grand: 0 },
-  )
-  const surchargeAmt      = paymentMethod === 'Card' && surchargePct > 0 ? (totals.grand + freightCharges) * surchargePct / 100 : 0
+  const totals = computeDocumentTotals({
+    items,
+    extraCharges: charges.extraCharges,
+    extraChargesGstPct: charges.extraGst ? charges.extraGstPct : 0,
+    freight: freightCharges,
+  })
+  // CGST + SGST or IGST: the choice on the form, else the state on the billing address.
+  const taxChoice = resolveTaxChoice(charges.taxType, { gstin: billedTo.gst_number, state: billedTo.state }, sellerGstin)
+  const surchargeAmt      = paymentMethod === 'Card' && surchargePct > 0 ? totals.grandTotal * surchargePct / 100 : 0
   const surchargeGst      = surchargeAmt > 0 ? surchargeAmt * 0.18 : 0
-  const grandWithSurcharge = totals.grand + freightCharges + surchargeAmt + surchargeGst
+  const grandWithSurcharge = totals.grandTotal + surchargeAmt + surchargeGst
 
   async function handleSave() {
     if (items.length === 0) { toast.error('Add at least one item'); return }
     setSaving(true)
     const itemPayload: InvoiceItemInput[] = items.map((item) => ({
       product_id: item.product_id, name: item.name, sku: item.sku,
+      custom_description: item.description.trim(),
       image_url: item.image_url, qty: item.qty, unit_price: item.unit_price,
       discount_pct: item.discount_pct, gst_pct: item.gst_pct,
     }))
@@ -512,6 +542,8 @@ export function InvoiceEditForm({
       customer_id:         customerId,
       invoice_date:        invoiceDate,
       freight_charges:     freightCharges,
+      ...chargesToInput(charges),
+      terms:               terms.trim() || null,
       payment_method:      paymentMethod      || null,
       payment_card_type:   cardType           || null,
       card_surcharge_pct:  paymentMethod === 'Card' ? surchargePct : 0,
@@ -652,6 +684,14 @@ export function InvoiceEditForm({
                   </button>
                 </div>
 
+                <div>
+                  <label className="text-xs text-zinc-500 mb-1 block">Description (shown on the invoice)</label>
+                  <textarea rows={2} value={item.description} maxLength={600}
+                    onChange={(e) => updateItem(item._key, 'description', e.target.value)}
+                    placeholder="Size, colour, material, finish…"
+                    className={cn(inputCls, 'resize-y text-xs leading-snug')} disabled={saving} />
+                </div>
+
                 <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
                   <div>
                     <label className="text-xs text-zinc-500 mb-1 block">Qty</label>
@@ -692,15 +732,20 @@ export function InvoiceEditForm({
         </div>
       </div>
 
-      {/* ── Freight Charges ──────────────────────────────────────────────── */}
-      <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-700 p-5">
-        <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200 mb-4">Freight / Delivery Charges</h2>
-        <div className="flex items-center gap-3">
-          <div className="relative w-48">
+      {/* ── Charges, GST type, terms ─────────────────────────────────────── */}
+      <div className="bg-white dark:bg-zinc-900 rounded-xl border border-zinc-200 dark:border-zinc-700 p-5 space-y-5">
+        <h2 className="text-sm font-semibold text-zinc-800 dark:text-zinc-200">Charges and GST</h2>
+        <DocumentChargesFields value={charges} onChange={setCharges} resolved={taxChoice} disabled={saving} />
+        <div className="sm:w-1/2 sm:pr-2">
+          <label htmlFor="freight-charges" className="block text-xs font-medium text-zinc-500 mb-1.5">
+            Freight / Delivery Charges (optional, no GST)
+          </label>
+          <div className="relative">
             <span className="absolute left-3 top-1/2 -translate-y-1/2 text-zinc-400 text-sm pointer-events-none">₹</span>
             <input
+              id="freight-charges"
               type="text"
-              inputMode="numeric"
+              inputMode="decimal"
               value={freightCharges === 0 ? '' : String(freightCharges)}
               onChange={(e) => {
                 const v = parseFloat(e.target.value.replace(/[^0-9.]/g, ''))
@@ -711,50 +756,37 @@ export function InvoiceEditForm({
               disabled={saving}
             />
           </div>
-          <p className="text-xs text-zinc-400">Leave 0 if no freight charges apply</p>
         </div>
+        <TermsField
+          value={terms}
+          onChange={setTerms}
+          standardTerms={standardTerms}
+          disabled={saving}
+          hint="Printed at the foot of this invoice, one term per line. Leave empty to print none."
+        />
       </div>
 
       {/* ── Totals ───────────────────────────────────────────────────────── */}
       <div className="flex justify-end">
-        <div className="w-72 text-sm divide-y divide-zinc-100 dark:divide-zinc-800 border border-zinc-200 dark:border-zinc-700 rounded-xl overflow-hidden">
-          <div className="flex justify-between px-4 py-2">
-            <span className="text-zinc-500">Subtotal</span>
-            <span className="font-medium">{formatCurrency(totals.subtotal)}</span>
-          </div>
-          {totals.discount > 0 && (
-            <div className="flex justify-between px-4 py-2">
-              <span className="text-zinc-500">Discount</span>
-              <span className="font-medium text-red-600">−{formatCurrency(totals.discount)}</span>
-            </div>
-          )}
-          <div className="flex justify-between px-4 py-2">
-            <span className="text-zinc-500">GST</span>
-            <span className="font-medium">{formatCurrency(totals.gst)}</span>
-          </div>
-          {freightCharges > 0 && (
-            <div className="flex justify-between px-4 py-2 bg-blue-50/40 dark:bg-blue-900/10">
-              <span className="text-blue-700 dark:text-blue-400">Freight Charges</span>
-              <span className="font-medium text-blue-700 dark:text-blue-400">+{formatCurrency(freightCharges)}</span>
-            </div>
-          )}
+        <DocumentTotalsBox
+          totals={totals}
+          interState={taxChoice.interState}
+          grandTotal={grandWithSurcharge}
+          className="sm:w-80 max-w-none"
+        >
           {surchargeAmt > 0 && (
-            <div className="flex justify-between px-4 py-2 bg-amber-50/60 dark:bg-amber-900/10">
+            <div className="flex justify-between px-4 py-2.5 bg-amber-50/60 dark:bg-amber-900/10">
               <span className="text-amber-700 dark:text-amber-400">Card Surcharge ({surchargePct}%)</span>
               <span className="font-medium text-amber-700 dark:text-amber-400">+{formatCurrency(surchargeAmt)}</span>
             </div>
           )}
           {surchargeGst > 0 && (
-            <div className="flex justify-between px-4 py-2 bg-amber-50/40 dark:bg-amber-900/10">
+            <div className="flex justify-between px-4 py-2.5 bg-amber-50/40 dark:bg-amber-900/10">
               <span className="text-amber-700 dark:text-amber-400">GST on Card (18%)</span>
               <span className="font-medium text-amber-700 dark:text-amber-400">+{formatCurrency(surchargeGst)}</span>
             </div>
           )}
-          <div className="flex justify-between px-4 py-3 bg-zinc-50 dark:bg-zinc-800/50">
-            <span className="font-bold text-zinc-900 dark:text-zinc-100">Grand Total</span>
-            <span className="font-bold text-lg text-zinc-900 dark:text-zinc-100">{formatCurrency(grandWithSurcharge)}</span>
-          </div>
-        </div>
+        </DocumentTotalsBox>
       </div>
 
       {/* ── Actions ──────────────────────────────────────────────────────── */}

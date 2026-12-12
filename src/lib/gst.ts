@@ -51,6 +51,9 @@ const STATE_CODES: Record<string, string> = {
 
 const VALID_CODES = new Set([...Object.values(STATE_CODES), '97'])
 
+/** The company's own GSTIN (Rajasthan), used when the company settings do not carry one. */
+export const DEFAULT_SELLER_GSTIN = '08AAACJ3998B1ZI'
+
 /** First two digits of a GSTIN, when it looks like one (15 characters, known state code). */
 export function stateCodeFromGstin(gstin: string | null | undefined): string | null {
   const value = (gstin ?? '').replace(/\s+/g, '').toUpperCase()

@@ -44,6 +44,11 @@ const settingsSchema = z.object({
   logo_url: z.string().optional(),
   email: z.string().optional(),
   website: z.string().optional(),
+  map_url: z
+    .string()
+    .trim()
+    .refine((value) => value === '' || /^https:\/\/\S+$/i.test(value), 'Paste the full link, starting with https://')
+    .optional(),
   quotation_company_name: z.string().optional(),
   quotation_tagline: z.string().optional(),
   quotation_terms: z.string().max(2000, 'Keep the terms under 2000 characters').optional(),
@@ -522,6 +527,7 @@ function SettingsTab({ settings }: { settings: Record<string, unknown> }) {
       logo_url: String(settings.logo_url ?? ''),
       email: String(settings.email ?? ''),
       website: String(settings.website ?? ''),
+      map_url: String(settings.map_url ?? ''),
       quotation_company_name: String(settings.quotation_company_name ?? ''),
       quotation_tagline: String(settings.quotation_tagline ?? ''),
       quotation_terms: Array.isArray(settings.quotation_terms)
@@ -660,6 +666,20 @@ function SettingsTab({ settings }: { settings: Record<string, unknown> }) {
               className={inputCls}
               placeholder="www.jangidbrothers.co.in"
             />
+          </div>
+
+          <div className="md:col-span-2 space-y-1.5">
+            <label className="block text-sm font-medium text-zinc-700">Google Maps link</label>
+            <input
+              {...register('map_url')}
+              type="url"
+              className={inputCls}
+              placeholder="https://maps.app.goo.gl/…"
+            />
+            <p className="text-xs text-zinc-400">
+              The address at the foot of a quotation opens this link. Leave empty to search Google Maps for the address.
+            </p>
+            {errors.map_url && <p className="text-xs text-red-600">{errors.map_url.message}</p>}
           </div>
 
           <div className="md:col-span-2 space-y-1.5">

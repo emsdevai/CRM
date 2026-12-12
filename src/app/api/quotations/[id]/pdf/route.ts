@@ -12,24 +12,13 @@ import { quotationLabel } from "@/lib/quotation";
 import { toISTDate } from "@/lib/utils/dates";
 import { documentImage } from "@/lib/utils/document-image";
 import { resolveGstSupply } from "@/lib/gst";
+import { normalizeTaxType, parseTerms } from "@/lib/document-totals";
 import { getRequestUser } from "@/lib/server/context";
 
 type Row = Record<string, any>;
 
 const text = (value: unknown): string =>
   typeof value === "string" ? value.trim() : "";
-
-/** Terms are stored one per line (or as a list); leading "1." style numbering is dropped. */
-function parseTerms(value: unknown): string[] {
-  const lines = Array.isArray(value)
-    ? value.map(String)
-    : typeof value === "string"
-      ? value.split(/\r?\n/)
-      : [];
-  return lines
-    .map((line) => line.replace(/^\s*\d+\s*[.)]\s*/, "").trim())
-    .filter(Boolean);
-}
 
 function shorten(value: string, max: number): string {
   return value.length > max ? `${value.slice(0, max - 1).trimEnd()}…` : value;
@@ -86,12 +75,15 @@ export async function GET(
     email: text(settings.email) || DEFAULT_QUOTATION_COMPANY.email,
     phone: text(settings.phone) || DEFAULT_QUOTATION_COMPANY.phone,
     website: text(settings.website) || DEFAULT_QUOTATION_COMPANY.website,
+    mapUrl: text(settings.map_url) || undefined,
     brandLogoSrc: DEFAULT_QUOTATION_COMPANY.brandLogoSrc,
     companyLogoSrc:
       text(settings.logo_url) || DEFAULT_QUOTATION_COMPANY.companyLogoSrc,
   };
 
-  const terms = parseTerms(settings.quotation_terms);
+  // Terms typed for this quotation win over the company's standard terms.
+  const ownTerms = parseTerms(q.terms);
+  const terms = ownTerms.length > 0 ? ownTerms : parseTerms(settings.quotation_terms);
 
   // An address block saved on the quotation wins over the live customer / lead record.
   const billedTo = (q.billed_to ?? null) as QuotationDocParty | null;
@@ -125,13 +117,15 @@ export async function GET(
     buyerState:
       text(party?.state) || text(q.customer?.state) || text(q.lead?.state),
   });
+  // The GST type chosen on the quotation comes first, then the customer's state.
+  const chosenTaxType = normalizeTaxType(q.tax_type);
   const taxParam = url.searchParams.get("tax");
   const taxType =
     taxParam === "igst"
       ? "inter"
       : taxParam === "cgst-sgst"
         ? "intra"
-        : supply.type;
+        : (chosenTaxType ?? supply.type);
 
   const nonce = randomBytes(16).toString("base64");
 
@@ -144,10 +138,13 @@ export async function GET(
       const image = documentImage(item.image_url);
       return {
         name: item.name,
+        // What was typed on the line wins (even if cleared); else the product's own.
         description:
           shorten(
-            text(item.custom_description) || text(item.product?.description),
-            180,
+            typeof item.custom_description === "string"
+              ? text(item.custom_description)
+              : text(item.product?.description),
+            400,
           ) || null,
         sku: text(item.sku) || null,
         hsn: text(item.product?.hsn_code) || text(item.hsn_code) || null,
@@ -160,13 +157,18 @@ export async function GET(
       };
     }),
     freight: Number(q.freight_charges ?? 0),
+    extraCharges: Number(q.extra_charges ?? 0),
+    extraChargesGstPct: Number(q.extra_charges_gst_pct ?? 0),
     notes: q.notes,
     terms: terms.length > 0 ? terms : DEFAULT_QUOTATION_TERMS,
     company,
     gstMode,
     taxType,
     taxTypeAssumed:
-      !supply.known && taxParam !== "igst" && taxParam !== "cgst-sgst",
+      !supply.known &&
+      !chosenTaxType &&
+      taxParam !== "igst" &&
+      taxParam !== "cgst-sgst",
     autoPrint: url.searchParams.get("print") === "1",
     nonce,
   });

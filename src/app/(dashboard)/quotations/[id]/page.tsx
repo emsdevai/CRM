@@ -21,6 +21,10 @@ import type { QuotationItem } from '@/lib/types/database'
 import Image from 'next/image'
 import { quotationLabel } from '@/lib/quotation'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
+import { getDocumentDefaults } from '@/lib/server/company'
+import { computeDocumentTotals, parseTerms } from '@/lib/document-totals'
+import { chargesFromRecord, resolveTaxChoice } from '@/lib/document-charges'
+import { DocumentTotalsBox } from '@/components/shared/document-charges'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -38,8 +42,27 @@ export default async function QuotationDetailPage({ params }: PageProps) {
   const role = profile?.role ?? 'salesperson'
   const isManagerOrAdmin = role === 'admin' || role === 'manager'
 
-  const { data: quotation, error } = await getQuotationById(id)
+  const [{ data: quotation, error }, defaults] = await Promise.all([getQuotationById(id), getDocumentDefaults()])
   if (error || !quotation) notFound()
+
+  // Extra charges, GST type and terms (blank until migration 0017 has been run).
+  const record = quotation as unknown as Record<string, any>
+  const charges = chargesFromRecord(record)
+  const docTotals = computeDocumentTotals({
+    items: (quotation.items as QuotationItem[]) ?? [],
+    extraCharges: charges.extraCharges,
+    extraChargesGstPct: charges.extraGst ? charges.extraGstPct : 0,
+    freight: record.freight_charges,
+  })
+  const taxChoice = resolveTaxChoice(
+    charges.taxType,
+    {
+      gstin: record.billed_to?.gst_number || record.customer?.gst_number,
+      state: record.billed_to?.state || record.customer?.state || record.lead?.state,
+    },
+    defaults.sellerGstin,
+  )
+  const ownTerms = parseTerms(record.terms)
 
   const recipient = quotation.lead ?? quotation.customer
   const recipientHref = quotation.lead
@@ -282,6 +305,11 @@ export default async function QuotationDetailPage({ params }: PageProps) {
                         <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100">
                           {item.name}
                         </p>
+                        {(item.custom_description ?? (item as any).product?.description) && (
+                          <p className="text-xs text-zinc-500 whitespace-pre-line max-w-xs mt-0.5">
+                            {item.custom_description ?? (item as any).product?.description}
+                          </p>
+                        )}
                         {item.is_custom && (
                           <span className="text-xs text-violet-600 dark:text-violet-400">Custom</span>
                         )}
@@ -323,40 +351,7 @@ export default async function QuotationDetailPage({ params }: PageProps) {
 
         {/* Totals */}
         <div className="flex justify-end border-t border-zinc-100 dark:border-zinc-800 p-5">
-          <div className="w-64 text-sm divide-y divide-zinc-100 dark:divide-zinc-800">
-            <div className="flex justify-between py-2">
-              <span className="text-zinc-500">Subtotal</span>
-              <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                {formatCurrency(quotation.subtotal)}
-              </span>
-            </div>
-            <div className="flex justify-between py-2">
-              <span className="text-zinc-500">Total Discount</span>
-              <span className="font-medium text-red-600">
-                −{formatCurrency(quotation.discount_total)}
-              </span>
-            </div>
-            <div className="flex justify-between py-2">
-              <span className="text-zinc-500">GST Total</span>
-              <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                {formatCurrency(quotation.gst_total)}
-              </span>
-            </div>
-            {((quotation as any).freight_charges ?? 0) > 0 && (
-              <div className="flex justify-between py-2">
-                <span className="text-zinc-500">Freight</span>
-                <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                  {formatCurrency((quotation as any).freight_charges)}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between py-3 bg-zinc-50 dark:bg-zinc-800/50 rounded-lg px-3 -mx-1 mt-1">
-              <span className="font-bold text-zinc-900 dark:text-zinc-100">Grand Total</span>
-              <span className="font-bold text-xl text-zinc-900 dark:text-zinc-100">
-                {formatCurrency(quotation.grand_total)}
-              </span>
-            </div>
-          </div>
+          <DocumentTotalsBox totals={docTotals} interState={taxChoice.interState} grandTotal={quotation.grand_total} />
         </div>
       </div>
 
@@ -367,6 +362,16 @@ export default async function QuotationDetailPage({ params }: PageProps) {
           <p className="text-sm text-zinc-600 dark:text-zinc-400 whitespace-pre-wrap">
             {quotation.notes}
           </p>
+        </div>
+      )}
+
+      {/* ── Terms changed for this quotation ───────────────────────── */}
+      {ownTerms.length > 0 && (
+        <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-5">
+          <h2 className="text-sm font-semibold text-zinc-900 dark:text-zinc-100 mb-2">Terms and Conditions (this quotation)</h2>
+          <ol className="list-decimal pl-5 space-y-0.5 text-sm text-zinc-600 dark:text-zinc-400">
+            {ownTerms.map((term, index) => <li key={index}>{term}</li>)}
+          </ol>
         </div>
       )}
 

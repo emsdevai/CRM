@@ -1273,9 +1273,9 @@ function AttendanceTab({
                   <div className="flex items-center gap-3">
                     <input
                       type="range"
-                      min={50}
+                      min={10}
                       max={1000}
-                      step={50}
+                      step={10}
                       value={settings.radius_meters}
                       onChange={(e) => { setSettings((s) => ({ ...s, radius_meters: parseInt(e.target.value) })); setSettingsDirty(true) }}
                       className="w-48"
@@ -1286,7 +1286,7 @@ function AttendanceTab({
                     </span>
                   </div>
                   <p className="text-xs text-zinc-400 mt-0.5">
-                    Recommended: 100–300 m for a single shop, 500 m+ for large premises
+                    20 m keeps sign-in to the showroom itself. Phone GPS is often 10–30 m off indoors, so raise it if staff inside are shown as outside.
                   </p>
                 </div>
 

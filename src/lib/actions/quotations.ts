@@ -1,6 +1,7 @@
 'use server'
 
 import { createClient } from '@/lib/supabase/server'
+import { createServerClient } from '@supabase/ssr'
 import { revalidatePath } from 'next/cache'
 import type {
   Quotation,
@@ -12,10 +13,79 @@ import type {
   Customer,
   Product,
 } from '@/lib/types/database'
-import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
+import { getCurrentUserProfile, getRequestUser, isMissingColumnError } from '@/lib/server/context'
+import {
+  computeDocumentTotals,
+  documentExtraColumns,
+  normalizeTaxType,
+  EXTRAS_SETUP_MESSAGE,
+} from '@/lib/document-totals'
 import { nextCompanyInvoiceSequence } from '@/lib/server/invoice-number'
 import { formatInvoiceNo, nextInvoiceSequence } from '@/lib/invoice-number'
 import { todayIST } from '@/lib/utils/dates'
+import { getDocumentDefaults, type DocumentDefaults } from '@/lib/server/company'
+
+// ---------------------------------------------------------------------------
+// Photo for a custom item (a picture the customer sent, or one taken on the spot)
+// ---------------------------------------------------------------------------
+
+const MAX_ITEM_IMAGE_BYTES = 2 * 1024 * 1024
+
+/** WebP, JPEG or PNG, judged by the file's first bytes rather than its name. */
+function sniffImageType(bytes: Uint8Array): { ext: string; mime: string } | null {
+  const ascii = (from: number, to: number) => String.fromCharCode(...bytes.subarray(from, to))
+  if (bytes.length > 12 && ascii(0, 4) === 'RIFF' && ascii(8, 12) === 'WEBP') return { ext: 'webp', mime: 'image/webp' }
+  if (bytes.length > 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff) return { ext: 'jpg', mime: 'image/jpeg' }
+  if (bytes.length > 8 && bytes[0] === 0x89 && ascii(1, 4) === 'PNG') return { ext: 'png', mime: 'image/png' }
+  return null
+}
+
+export async function uploadQuotationItemImage(
+  formData: FormData,
+): Promise<{ url: string | null; error: string | null }> {
+  try {
+    const { data: { user } } = await getRequestUser()
+    if (!user) return { url: null, error: 'Unauthorized' }
+
+    const file = formData.get('file')
+    if (!(file instanceof File) || file.size === 0) return { url: null, error: 'No photo received' }
+    if (file.size > MAX_ITEM_IMAGE_BYTES) return { url: null, error: 'Photo is too large (2 MB at most)' }
+
+    const bytes = new Uint8Array(await file.arrayBuffer())
+    const type = sniffImageType(bytes)
+    if (!type) return { url: null, error: 'Only JPG, PNG or WebP photos can be used' }
+
+    const url = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? '').trim()
+    const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY ?? '').trim()
+    // Any signed-in member of staff may attach a photo to a quotation line; the
+    // bucket's own rules were written for the inventory screens, so the upload is
+    // done by the server once the checks above have passed.
+    const storage = serviceKey
+      ? createServerClient(url, serviceKey, {
+          cookies: { getAll: () => [], setAll: () => {} },
+          auth: { autoRefreshToken: false, persistSession: false },
+        })
+      : await createClient()
+
+    const path = `quotations/${Date.now()}-${Math.random().toString(36).slice(2)}.${type.ext}`
+    const { error } = await storage.storage
+      .from('product-images')
+      .upload(path, bytes, { contentType: type.mime, cacheControl: '31536000', upsert: false })
+    if (error) return { url: null, error: `Photo upload failed: ${error.message}` }
+
+    return { url: storage.storage.from('product-images').getPublicUrl(path).data.publicUrl, error: null }
+  } catch (err) {
+    console.error('uploadQuotationItemImage error:', err)
+    return { url: null, error: 'Photo upload failed. Please try again.' }
+  }
+}
+
+/** Standard terms and the company GSTIN, for the new-quotation form. */
+export async function getQuotationDefaults(): Promise<DocumentDefaults> {
+  const { data: { user } } = await getRequestUser()
+  if (!user) return { standardTerms: '', sellerGstin: '' }
+  return getDocumentDefaults()
+}
 
 // ---------------------------------------------------------------------------
 // Search helpers (used by QuotationBuilder client component)
@@ -33,7 +103,7 @@ export async function searchLeads(query: string): Promise<Lead[]> {
 
     let q = supabase
       .from('leads')
-      .select('id, name, phone, stage, email, assigned_to')
+      .select('id, name, phone, stage, email, assigned_to, city, state')
       .neq('stage', 'Won')
       .neq('stage', 'Lost')
       .order('name', { ascending: true })
@@ -142,7 +212,7 @@ export async function searchProducts(query: string): Promise<Product[]> {
 
     let q = supabase
       .from('products')
-      .select('id, sku, name, price, gst_pct, stock, image_url, category, barcode')
+      .select('id, sku, name, price, gst_pct, stock, image_url, category, barcode, hsn_code, description')
       .order('name', { ascending: true })
       .limit(30)
 
@@ -253,11 +323,11 @@ export async function getQuotationById(id: string): Promise<{
       .select(
         `
         *,
-        items:quotation_items(*, product:products(id, hsn_code)),
+        items:quotation_items(*, product:products(id, hsn_code, description)),
         creator:profiles!quotations_created_by_fkey(id, name, role, phone),
         approver:profiles!quotations_approval_required_from_fkey(id, name, role),
-        lead:leads(id, name, phone, email, stage),
-        customer:customers(id, name, customer_number, phone, email, address)
+        lead:leads(id, name, phone, email, stage, city, state),
+        customer:customers(id, name, customer_number, phone, email, address, city, state, gst_number)
       `,
       )
       .eq('id', id)
@@ -350,6 +420,14 @@ export async function createQuotation(input: {
   items: QuotationItemInput[]
   notes?: string
   freight_charges?: number
+  /** Packing / loading / installation and similar, before GST. */
+  extra_charges?: number
+  /** GST rate on the extra charges; 0 = no GST on them. */
+  extra_charges_gst_pct?: number
+  /** intra = CGST + SGST, inter = IGST, null = decide from the customer's state. */
+  tax_type?: 'intra' | 'inter' | null
+  /** Terms for this quotation, one per line; empty = the company's standard terms. */
+  terms?: string | null
   /** true = always save as Draft regardless of discount */
   asDraft?: boolean
 }): Promise<{ data: Quotation | null; error: string | null }> {
@@ -372,11 +450,18 @@ export async function createQuotation(input: {
       return { ...item, line_base, line_discount, taxable, gst_amt, line_total }
     })
 
-    const subtotal = calculatedItems.reduce((s, i) => s + i.line_base, 0)
-    const discount_total = calculatedItems.reduce((s, i) => s + i.line_discount, 0)
-    const gst_total = calculatedItems.reduce((s, i) => s + i.gst_amt, 0)
-    const freight_charges = input.freight_charges ?? 0
-    const grand_total = calculatedItems.reduce((s, i) => s + i.line_total, 0) + freight_charges
+    const docTotals = computeDocumentTotals({
+      items: input.items,
+      extraCharges: input.extra_charges,
+      extraChargesGstPct: input.extra_charges_gst_pct,
+      freight: input.freight_charges,
+    })
+    const subtotal = docTotals.gross
+    const discount_total = docTotals.discount
+    const gst_total = docTotals.gst // items + GST on the extra charges
+    const freight_charges = docTotals.freight
+    const grand_total = docTotals.grandTotal
+    const extras = documentExtraColumns(input, docTotals)
 
     // Determine if approval is needed
     const maxDiscount = Math.max(...input.items.map((i) => i.discount_pct), 0)
@@ -410,25 +495,32 @@ export async function createQuotation(input: {
     }
 
     // Insert quotation
-    const { data: quotation, error: qError } = await supabase
+    const header = {
+      lead_id: input.lead_id ?? null,
+      customer_id: input.customer_id ?? null,
+      stage,
+      subtotal,
+      discount_total,
+      gst_total,
+      freight_charges,
+      grand_total,
+      notes: input.notes ?? null,
+      created_by: user.id,
+      approval_required_from,
+    }
+    let { data: quotation, error: qError } = await supabase
       .from('quotations')
-      .insert({
-        lead_id: input.lead_id ?? null,
-        customer_id: input.customer_id ?? null,
-        stage,
-        subtotal,
-        discount_total,
-        gst_total,
-        freight_charges,
-        grand_total,
-        notes: input.notes ?? null,
-        created_by: user.id,
-        approval_required_from,
-      })
+      .insert({ ...header, ...extras.columns })
       .select()
       .single()
 
-    if (qError) return { data: null, error: qError.message }
+    // Migration 0017 not run yet: carry on without its columns if none was used.
+    if (qError && isMissingColumnError(qError)) {
+      if (extras.used) return { data: null, error: EXTRAS_SETUP_MESSAGE }
+      ;({ data: quotation, error: qError } = await supabase.from('quotations').insert(header).select().single())
+    }
+
+    if (qError || !quotation) return { data: null, error: qError?.message ?? 'Could not save the quotation' }
 
     // Insert line items
     const itemRows = calculatedItems.map((item, idx) => ({
@@ -661,30 +753,50 @@ export async function convertToInvoice(
     // Create invoice. If two people convert at the same moment and pick the same
     // number, the database rejects the second one (unique invoice_no); take the
     // next number and try again instead of showing that error.
+    const q = quotation as Record<string, any>
+    const invoiceHeader: Record<string, unknown> = {
+      quotation_id: quotationId,
+      customer_id: customerId,
+      lead_id: quotation.lead_id ?? null,
+      subtotal: quotation.subtotal,
+      discount_total: quotation.discount_total,
+      gst_total: quotation.gst_total,
+      grand_total: quotation.grand_total,
+      freight_charges: Number(q.freight_charges ?? 0),
+      payment_status: 'Pending',
+      salesperson_id: quotation.created_by,
+    }
+    // The address blocks typed on the quotation go on to the invoice as they are.
+    if (q.billed_to && typeof q.billed_to === 'object' && q.billed_to.name) invoiceHeader.billed_to = q.billed_to
+    if (q.shipped_to && typeof q.shipped_to === 'object' && q.shipped_to.name) invoiceHeader.shipped_to = q.shipped_to
+    // Migration 0017 columns: only present on the quotation once it has been run.
+    const invoiceExtras: Record<string, unknown> = {
+      extra_charges: Number(q.extra_charges ?? 0),
+      extra_charges_gst_pct: Number(q.extra_charges_gst_pct ?? 0),
+      tax_type: normalizeTaxType(q.tax_type),
+      terms: typeof q.terms === 'string' && q.terms.trim() ? q.terms : null,
+    }
+
     let invoice: any = null
     let invError: { code?: string; message: string } | null = null
-    for (let attempt = 0; attempt < 25; attempt++) {
-      invoiceNo = formatInvoiceNo(year, sequence + attempt)
+    let withExtras = true
+    let numberOffset = 0
+    for (let attempt = 0; attempt < 30; attempt++) {
+      invoiceNo = formatInvoiceNo(year, sequence + numberOffset)
       const result = await supabase
         .from('invoices')
-        .insert({
-          invoice_no: invoiceNo,
-          quotation_id: quotationId,
-          customer_id: customerId,
-          lead_id: quotation.lead_id ?? null,
-          subtotal: quotation.subtotal,
-          discount_total: quotation.discount_total,
-          gst_total: quotation.gst_total,
-          grand_total: quotation.grand_total,
-          payment_status: 'Pending',
-          salesperson_id: quotation.created_by,
-        })
+        .insert({ ...invoiceHeader, invoice_no: invoiceNo, ...(withExtras ? invoiceExtras : {}) })
         .select()
         .single()
       invoice = result.data
       invError = result.error
+      if (invError && withExtras && isMissingColumnError(invError)) {
+        withExtras = false // migration 0017 not run: the quotation had none of these either
+        continue
+      }
       const duplicateNumber = invError?.code === '23505' && /invoice_no/i.test(invError.message)
       if (!duplicateNumber) break
+      numberOffset++
     }
 
     if (invError || !invoice) {
@@ -706,7 +818,16 @@ export async function convertToInvoice(
         gst_pct: item.gst_pct,
         line_total: item.line_total,
       }))
-      await supabase.from('invoice_items').insert(invoiceItems)
+      // The description typed on the quotation line travels with it (0017 column).
+      const describedItems = invoiceItems.map((row, index) => ({
+        ...row,
+        custom_description: items[index].custom_description ?? null,
+      }))
+      const { error: itemsError } = await supabase.from('invoice_items').insert(describedItems)
+      if (itemsError) {
+        const { error: retryError } = await supabase.from('invoice_items').insert(invoiceItems)
+        if (retryError) console.error('convertToInvoice: could not copy items', retryError.message)
+      }
 
       // Deduct stock for regular products
       for (const item of items) {
@@ -902,6 +1023,10 @@ export async function updateQuotationFull(
     notes?: string | null
     stage?: QuotationStage
     freight_charges?: number
+    extra_charges?: number
+    extra_charges_gst_pct?: number
+    tax_type?: 'intra' | 'inter' | null
+    terms?: string | null
     billed_to?: Record<string, string> | null
     shipped_to?: Record<string, string> | null
     items: QuotationItemInput[]
@@ -942,11 +1067,18 @@ export async function updateQuotationFull(
       return { ...item, line_base, line_discount, taxable, gst_amt, line_total }
     })
 
-    const subtotal       = calculatedItems.reduce((s, i) => s + i.line_base,     0)
-    const discount_total = calculatedItems.reduce((s, i) => s + i.line_discount, 0)
-    const gst_total      = calculatedItems.reduce((s, i) => s + i.gst_amt,       0)
-    const freight_charges = input.freight_charges ?? 0
-    const grand_total    = calculatedItems.reduce((s, i) => s + i.line_total,    0) + freight_charges
+    const docTotals = computeDocumentTotals({
+      items: input.items,
+      extraCharges: input.extra_charges,
+      extraChargesGstPct: input.extra_charges_gst_pct,
+      freight: input.freight_charges,
+    })
+    const subtotal        = docTotals.gross
+    const discount_total  = docTotals.discount
+    const gst_total       = docTotals.gst // items + GST on the extra charges
+    const freight_charges = docTotals.freight
+    const grand_total     = docTotals.grandTotal
+    const extras = documentExtraColumns(input, docTotals)
 
     const headerUpdate: Record<string, unknown> = {
       subtotal, discount_total, gst_total, freight_charges, grand_total,
@@ -959,10 +1091,15 @@ export async function updateQuotationFull(
     if (input.billed_to   !== undefined) headerUpdate.billed_to    = input.billed_to
     if (input.shipped_to  !== undefined) headerUpdate.shipped_to   = input.shipped_to
 
-    const { error: headerErr } = await supabase
+    let { error: headerErr } = await supabase
       .from('quotations')
-      .update(headerUpdate)
+      .update({ ...headerUpdate, ...extras.columns })
       .eq('id', id)
+    // Migration 0017 not run yet: carry on without its columns if none was used.
+    if (headerErr && isMissingColumnError(headerErr)) {
+      if (extras.used) return { error: EXTRAS_SETUP_MESSAGE }
+      ;({ error: headerErr } = await supabase.from('quotations').update(headerUpdate).eq('id', id))
+    }
     if (headerErr) return { error: headerErr.message }
 
     // Replace all items

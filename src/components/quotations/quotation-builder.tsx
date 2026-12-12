@@ -11,8 +11,12 @@ import Image from 'next/image'
 import { toast } from 'sonner'
 import {
   AlertTriangle,
+  Camera,
+  Check,
   ChevronDown,
+  History,
   ImageOff,
+  ImagePlus,
   Loader2,
   Package,
   Plus,
@@ -29,8 +33,22 @@ import {
   searchLeads,
   searchCustomers,
   searchProducts,
+  getQuotationDefaults,
+  uploadQuotationItemImage,
   type QuotationItemInput,
 } from '@/lib/actions/quotations'
+import { computeDocumentTotals } from '@/lib/document-totals'
+import { compressImage } from '@/lib/utils/compress-image'
+import {
+  DocumentChargesFields,
+  DocumentTotalsBox,
+  TermsField,
+  EMPTY_CHARGES,
+  chargesToInput,
+  resolveTaxChoice,
+  termsToInput,
+  type ChargesValue,
+} from '@/components/shared/document-charges'
 import { getProductByBarcode } from '@/lib/actions/inventory'
 import { createLead } from '@/lib/actions/leads'
 import { LeadForm } from '@/components/leads/lead-form'
@@ -50,6 +68,8 @@ interface QuoteItem {
   product_id: string | null
   is_custom: boolean
   name: string
+  /** Shown under the product name on the quotation; typed or edited per line. */
+  description: string
   sku: string
   hsn_code: string
   image_url: string
@@ -77,6 +97,50 @@ interface Props {
   customerId?: string
   onSuccess: (quotationId: string) => void
   discountRule: DiscountRule
+  /** Keeps one person's unsaved quotation apart from another's on a shared device. */
+  userId?: string
+}
+
+type EditablePatch = Partial<Pick<QuoteItem, 'qty' | 'unit_price' | 'discount_pct' | 'gst_pct' | 'description' | 'image_url'>>
+
+// An unfinished quotation is kept in this browser so that opening another page
+// (or a phone putting the tab to sleep) does not wipe what was typed.
+const DRAFT_VERSION = 1
+const DRAFT_MAX_AGE_MS = 7 * 24 * 60 * 60 * 1000
+const draftKey = (userId?: string) => `jb:new-quotation-draft:v${DRAFT_VERSION}:${userId ?? 'anon'}`
+
+interface StoredDraft {
+  savedAt: number
+  mode: 'lead' | 'customer' | 'walkin'
+  selectedLead: Lead | null
+  selectedCustomer: Customer | null
+  notes: string
+  freightCharges: number
+  charges: ChargesValue
+  terms: string | null
+  items: QuoteItem[]
+}
+
+/** Shrinks a photo in the browser, then stores it; returns its public address. */
+async function uploadItemPhoto(file: File): Promise<string | null> {
+  if (!file.type.startsWith('image/')) {
+    toast.error('Please choose a photo')
+    return null
+  }
+  let ready = file
+  try {
+    ready = await compressImage(file, { maxSizeMB: 0.4, maxWidthOrHeight: 1600 })
+  } catch {
+    // Some phone formats cannot be shrunk in the browser; send the original if it is small enough.
+  }
+  const formData = new FormData()
+  formData.append('file', ready)
+  const { url, error } = await uploadQuotationItemImage(formData)
+  if (error || !url) {
+    toast.error(error ?? 'Photo upload failed')
+    return null
+  }
+  return url
 }
 
 // =============================================================================
@@ -93,6 +157,7 @@ function buildQuoteItem(overrides: Partial<QuoteItem> = {}): QuoteItem {
     product_id: null,
     is_custom: false,
     name: '',
+    description: '',
     sku: '',
     hsn_code: '',
     image_url: '',
@@ -215,10 +280,11 @@ function Combobox<T extends { id: string; name: string }>({
 }
 
 // =============================================================================
-// ProductSearch dropdown
+// Product picker — a full-height sheet on phones, a tall dialog on larger screens,
+// so the list is never clipped by the card it was opened from.
 // =============================================================================
 
-function ProductSearchDropdown({
+function ProductPickerDialog({
   open,
   onClose,
   onAdd,
@@ -230,108 +296,212 @@ function ProductSearchDropdown({
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<Product[]>([])
   const [loading, setLoading] = useState(false)
-  const containerRef = useRef<HTMLDivElement>(null)
+  const [added, setAdded] = useState<Record<string, number>>({})
+  const requestRef = useRef(0)
 
   useEffect(() => {
     if (!open) return
+    // Only the newest search may fill the list (answers can arrive out of order).
+    const request = ++requestRef.current
+    setLoading(true)
     const timer = setTimeout(() => {
-      setLoading(true)
       searchProducts(query).then((data) => {
+        if (request !== requestRef.current) return
         setResults(data)
         setLoading(false)
       })
-    }, 200)
+    }, query ? 220 : 0)
     return () => clearTimeout(timer)
   }, [query, open])
 
   useEffect(() => {
     if (open) {
       setQuery('')
-      setResults([])
-      setLoading(true)
-      searchProducts('').then((data) => {
-        setResults(data)
-        setLoading(false)
-      })
+      setAdded({})
     }
   }, [open])
 
-  useEffect(() => {
-    function handleClick(e: MouseEvent) {
-      if (containerRef.current && !containerRef.current.contains(e.target as Node)) {
-        onClose()
-      }
-    }
-    document.addEventListener('mousedown', handleClick)
-    return () => document.removeEventListener('mousedown', handleClick)
-  }, [onClose])
-
-  if (!open) return null
+  const addedCount = Object.values(added).reduce((sum, n) => sum + n, 0)
 
   return (
-    <div
-      ref={containerRef}
-      className="absolute left-0 z-50 mt-1 w-[calc(100vw-2rem)] max-w-md max-h-80 rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 shadow-xl flex flex-col sm:w-96"
-    >
-      <div className="p-2 border-b border-zinc-100 dark:border-zinc-800 flex-none">
-        <div className="relative">
-          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 w-3.5 h-3.5 text-zinc-400" />
-          <input
-            autoFocus
-            type="text"
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search by name, SKU, or barcode..."
-            className={cn(
-              'w-full pl-8 pr-3 py-1.5 text-sm rounded-md',
-              'bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700',
-              'placeholder:text-zinc-400 focus:outline-none focus:ring-1 focus:ring-blue-500/40',
-            )}
-          />
-        </div>
-      </div>
-      <div className="overflow-y-auto flex-1 p-1">
-        {loading ? (
-          <div className="flex items-center justify-center py-8">
-            <Loader2 className="w-4 h-4 animate-spin text-zinc-400" />
+    <Dialog.Root open={open} onOpenChange={(next) => { if (!next) onClose() }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-40 bg-black/50 backdrop-blur-sm" />
+        <Dialog.Content
+          className={cn(
+            'fixed inset-x-0 bottom-0 z-50 flex flex-col rounded-t-2xl bg-white dark:bg-zinc-900 shadow-xl',
+            'h-[92dvh]',
+            'sm:inset-auto sm:left-1/2 sm:top-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2',
+            'sm:w-full sm:max-w-2xl sm:h-[85vh] sm:rounded-2xl',
+          )}
+          onKeyDown={(e) => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between px-5 py-3.5 border-b border-zinc-200 dark:border-zinc-700 flex-none">
+            <div>
+              <Dialog.Title className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
+                Add Product
+              </Dialog.Title>
+              <Dialog.Description className="text-xs text-zinc-500 mt-0.5">
+                Tap a product to add it. You can add several before closing.
+              </Dialog.Description>
+            </div>
+            <Dialog.Close asChild>
+              <button
+                className="p-2 rounded-lg text-zinc-400 hover:text-zinc-700 hover:bg-zinc-100 dark:hover:bg-zinc-800 transition-colors"
+                aria-label="Close"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </Dialog.Close>
           </div>
-        ) : results.length === 0 ? (
-          <p className="px-3 py-6 text-center text-sm text-zinc-400">No products found</p>
-        ) : (
-          results.map((product) => (
-            <button
-              key={product.id}
-              type="button"
-              onClick={() => { onAdd(product); onClose() }}
-              className="w-full flex items-center gap-3 px-3 py-2 rounded-md hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors text-left"
-            >
-              <div className="w-10 h-10 rounded-md bg-zinc-100 dark:bg-zinc-800 overflow-hidden flex-none flex items-center justify-center">
-                {product.image_url ? (
-                  <Image
-                    src={product.image_url}
-                    alt={product.name}
-                    width={40}
-                    height={40}
-                    className="object-cover w-full h-full"
-                  />
-                ) : (
-                  <Package className="w-5 h-5 text-zinc-400" />
+
+          <div className="px-4 py-3 border-b border-zinc-100 dark:border-zinc-800 flex-none">
+            <div className="relative">
+              <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-zinc-400" />
+              <input
+                autoFocus
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Search by name, SKU, or barcode…"
+                className={cn(
+                  'w-full pl-9 pr-3 py-2.5 text-base sm:text-sm rounded-lg',
+                  'bg-zinc-50 dark:bg-zinc-800 border border-zinc-200 dark:border-zinc-700',
+                  'placeholder:text-zinc-400 focus:outline-none focus:ring-2 focus:ring-blue-500/30',
                 )}
+              />
+              {loading && <Loader2 className="absolute right-3 top-1/2 -translate-y-1/2 w-4 h-4 animate-spin text-zinc-400" />}
+            </div>
+          </div>
+
+          <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain p-2">
+            {loading && results.length === 0 ? (
+              <div className="flex items-center justify-center py-16">
+                <Loader2 className="w-5 h-5 animate-spin text-zinc-400" />
               </div>
-              <div className="min-w-0 flex-1">
-                <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 break-words leading-snug">{product.name}</p>
-                <p className="text-xs text-zinc-500">{product.sku} · GST {product.gst_pct}%</p>
-              </div>
-              <div className="text-right flex-none">
-                <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
-                  {formatCurrency(product.price)}
-                </p>
-                <p className="text-xs text-zinc-400">Stock: {product.stock}</p>
-              </div>
+            ) : results.length === 0 ? (
+              <p className="px-3 py-16 text-center text-sm text-zinc-400">No products found</p>
+            ) : (
+              results.map((product) => (
+                <button
+                  key={product.id}
+                  type="button"
+                  onClick={() => {
+                    onAdd(product)
+                    setAdded((prev) => ({ ...prev, [product.id]: (prev[product.id] ?? 0) + 1 }))
+                  }}
+                  className="w-full flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 active:bg-zinc-100 transition-colors text-left"
+                >
+                  <div className="w-14 h-14 rounded-lg bg-zinc-100 dark:bg-zinc-800 overflow-hidden flex-none flex items-center justify-center">
+                    {product.image_url ? (
+                      <Image
+                        src={product.image_url}
+                        alt=""
+                        width={56}
+                        height={56}
+                        className="object-cover w-full h-full"
+                      />
+                    ) : (
+                      <Package className="w-6 h-6 text-zinc-400" />
+                    )}
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="text-sm font-medium text-zinc-900 dark:text-zinc-100 break-words leading-snug">{product.name}</p>
+                    <p className="text-xs text-zinc-500 mt-0.5">{product.sku} · GST {product.gst_pct}% · Stock {product.stock}</p>
+                  </div>
+                  <div className="text-right flex-none">
+                    <p className="text-sm font-semibold text-zinc-900 dark:text-zinc-100">
+                      {formatCurrency(product.price)}
+                    </p>
+                    {added[product.id] ? (
+                      <p className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 mt-0.5">
+                        <Check className="w-3 h-3" /> Added{added[product.id] > 1 ? ` ×${added[product.id]}` : ''}
+                      </p>
+                    ) : (
+                      <p className="inline-flex items-center gap-1 text-xs text-blue-600 mt-0.5">
+                        <Plus className="w-3 h-3" /> Add
+                      </p>
+                    )}
+                  </div>
+                </button>
+              ))
+            )}
+          </div>
+
+          <div className="flex items-center justify-between gap-3 px-5 py-3 border-t border-zinc-200 dark:border-zinc-700 flex-none">
+            <p className="text-sm text-zinc-500">
+              {addedCount > 0 ? `${addedCount} added to the quotation` : 'Nothing added yet'}
+            </p>
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-5 py-2 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
+            >
+              Done
             </button>
-          ))
-        )}
-      </div>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  )
+}
+
+// =============================================================================
+// Photo buttons — "Take photo" opens the camera on a phone, "Gallery" the files
+// =============================================================================
+
+function PhotoButtons({
+  imageUrl,
+  onChange,
+  compact,
+}: {
+  imageUrl: string
+  onChange: (url: string) => void
+  compact?: boolean
+}) {
+  const [busy, setBusy] = useState(false)
+  const cameraRef = useRef<HTMLInputElement>(null)
+  const galleryRef = useRef<HTMLInputElement>(null)
+
+  async function handleFile(event: React.ChangeEvent<HTMLInputElement>) {
+    const file = event.target.files?.[0]
+    event.target.value = ''
+    if (!file) return
+    setBusy(true)
+    const url = await uploadItemPhoto(file)
+    setBusy(false)
+    if (url) onChange(url)
+  }
+
+  const buttonCls = cn(
+    'inline-flex items-center gap-1.5 rounded-lg border border-zinc-200 dark:border-zinc-700 font-medium',
+    'text-zinc-700 dark:text-zinc-300 hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors disabled:opacity-50',
+    compact ? 'px-2 py-1 text-xs' : 'px-3 py-1.5 text-sm',
+  )
+
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <input ref={cameraRef} type="file" accept="image/*" capture="environment" className="hidden" onChange={handleFile} />
+      <input ref={galleryRef} type="file" accept="image/*" className="hidden" onChange={handleFile} />
+      {busy ? (
+        <span className="inline-flex items-center gap-1.5 text-xs text-zinc-500">
+          <Loader2 className="w-3.5 h-3.5 animate-spin" /> Uploading photo…
+        </span>
+      ) : (
+        <>
+          <button type="button" className={buttonCls} onClick={() => cameraRef.current?.click()}>
+            <Camera className="w-3.5 h-3.5" /> {imageUrl ? 'Retake' : 'Take photo'}
+          </button>
+          <button type="button" className={buttonCls} onClick={() => galleryRef.current?.click()}>
+            <ImagePlus className="w-3.5 h-3.5" /> {imageUrl ? 'Change' : 'From gallery'}
+          </button>
+          {imageUrl && (
+            <button type="button" className={cn(buttonCls, 'text-red-600 dark:text-red-400')} onClick={() => onChange('')}>
+              <X className="w-3.5 h-3.5" /> Remove
+            </button>
+          )}
+        </>
+      )}
     </div>
   )
 }
@@ -342,6 +512,8 @@ function ProductSearchDropdown({
 
 interface CustomItemFormState {
   name: string
+  description: string
+  image_url: string
   unit_price: string
   qty: string
   gst_pct: string
@@ -351,11 +523,13 @@ function CustomItemForm({
   onAdd,
   onCancel,
 }: {
-  onAdd: (item: Omit<QuoteItem, 'id' | 'product_id' | 'is_custom' | 'sku' | 'image_url' | 'line_base' | 'line_discount' | 'taxable' | 'gst_amt' | 'line_total'>) => void
+  onAdd: (item: Pick<QuoteItem, 'name' | 'description' | 'image_url' | 'unit_price' | 'qty' | 'discount_pct' | 'gst_pct'>) => void
   onCancel: () => void
 }) {
   const [form, setForm] = useState<CustomItemFormState>({
     name: '',
+    description: '',
+    image_url: '',
     unit_price: '',
     qty: '1',
     gst_pct: '18',
@@ -363,15 +537,17 @@ function CustomItemForm({
   const [error, setError] = useState('')
 
   function handleAdd() {
-    if (!form.name.trim()) { setError('Description is required'); return }
+    if (!form.name.trim()) { setError('Item name is required'); return }
     const price = parseFloat(form.unit_price)
     if (!price || price <= 0) { setError('Enter a valid price'); return }
     onAdd({
       name: form.name.trim(),
+      description: form.description.trim(),
+      image_url: form.image_url,
       unit_price: price,
       qty: Math.max(1, parseInt(form.qty) || 1),
       discount_pct: 0,
-      gst_pct: parseFloat(form.gst_pct) || 18,
+      gst_pct: Number.isFinite(parseFloat(form.gst_pct)) ? parseFloat(form.gst_pct) : 18,
     })
   }
 
@@ -379,18 +555,18 @@ function CustomItemForm({
     <div className="border border-blue-200 dark:border-blue-900/60 rounded-xl p-4 bg-blue-50/50 dark:bg-blue-950/20">
       <h4 className="text-sm font-medium text-zinc-900 dark:text-zinc-100 mb-3">Add Custom Item</h4>
       <div className="grid grid-cols-12 gap-3">
-        <div className="col-span-5">
-          <label className="block text-xs text-zinc-500 mb-1">Description *</label>
+        <div className="col-span-12 sm:col-span-5">
+          <label className="block text-xs text-zinc-500 mb-1">Item name *</label>
           <input
             autoFocus
             type="text"
             value={form.name}
             onChange={(e) => setForm((f) => ({ ...f, name: e.target.value }))}
-            placeholder="Custom item description"
+            placeholder="e.g. Custom 3-seater sofa"
             className="w-full px-3 py-1.5 text-sm rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
           />
         </div>
-        <div className="col-span-2">
+        <div className="col-span-3 sm:col-span-2">
           <label className="block text-xs text-zinc-500 mb-1">Qty</label>
           <input
             type="number"
@@ -400,7 +576,7 @@ function CustomItemForm({
             className="w-full px-3 py-1.5 text-sm rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
           />
         </div>
-        <div className="col-span-3">
+        <div className="col-span-5 sm:col-span-3">
           <label className="block text-xs text-zinc-500 mb-1">Unit Price (₹)</label>
           <input
             type="number"
@@ -412,7 +588,7 @@ function CustomItemForm({
             className="w-full px-3 py-1.5 text-sm rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20"
           />
         </div>
-        <div className="col-span-2">
+        <div className="col-span-4 sm:col-span-2">
           <label className="block text-xs text-zinc-500 mb-1">GST %</label>
           <select
             value={form.gst_pct}
@@ -425,6 +601,27 @@ function CustomItemForm({
             <option value="18">18%</option>
             <option value="28">28%</option>
           </select>
+        </div>
+      </div>
+      <div className="mt-3">
+        <label className="block text-xs text-zinc-500 mb-1">Description (shown on the quotation)</label>
+        <textarea
+          rows={2}
+          value={form.description}
+          onChange={(e) => setForm((f) => ({ ...f, description: e.target.value }))}
+          placeholder="Size, colour, material, finish…"
+          className="w-full px-3 py-1.5 text-sm rounded-md border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-500/20 resize-y"
+        />
+      </div>
+      <div className="mt-3">
+        <label className="block text-xs text-zinc-500 mb-1.5">Photo (optional) — a picture the customer sent, or one taken now</label>
+        <div className="flex items-center gap-3">
+          {form.image_url && (
+            <div className="w-16 h-16 rounded-lg overflow-hidden bg-zinc-100 dark:bg-zinc-800 flex-none">
+              <Image src={form.image_url} alt="" width={64} height={64} className="object-cover w-full h-full" />
+            </div>
+          )}
+          <PhotoButtons imageUrl={form.image_url} onChange={(url) => setForm((f) => ({ ...f, image_url: url }))} />
         </div>
       </div>
       {error && <p className="mt-2 text-xs text-red-600">{error}</p>}
@@ -457,6 +654,7 @@ export default function QuotationBuilder({
   customerId: initialCustomerId,
   onSuccess,
   discountRule,
+  userId,
 }: Props) {
   // ─── Recipient mode ───────────────────────────────────────────────────────
   const [mode, setMode] = useState<'lead' | 'customer' | 'walkin'>(
@@ -499,6 +697,24 @@ export default function QuotationBuilder({
   // ─── Freight charges ─────────────────────────────────────────────────────
   const [freightCharges, setFreightCharges] = useState(0)
 
+  // ─── Extra charges + GST type ─────────────────────────────────────────────
+  const [charges, setCharges] = useState<ChargesValue>(EMPTY_CHARGES)
+
+  // ─── Terms (null = still the company's standard terms) ────────────────────
+  const [standardTerms, setStandardTerms] = useState('')
+  const [sellerGstin, setSellerGstin] = useState('')
+  const [terms, setTerms] = useState<string | null>(null)
+  useEffect(() => {
+    getQuotationDefaults().then((defaults) => {
+      setStandardTerms(defaults.standardTerms)
+      setSellerGstin(defaults.sellerGstin)
+    })
+  }, [])
+
+  // ─── Unsaved quotation kept in this browser ───────────────────────────────
+  const [draftReady, setDraftReady] = useState(false)
+  const [draftRestored, setDraftRestored] = useState(false)
+
   // ─── Scanner ──────────────────────────────────────────────────────────────
   const [scannerOpen, setScannerOpen] = useState(false)
   const [scannerActive, setScannerActive] = useState(false)
@@ -537,6 +753,73 @@ export default function QuotationBuilder({
     if (customerOpen) searchCustomers('').then(setCustomerResults)
   }, [customerOpen])
 
+  // ─── Bring back an unfinished quotation ───────────────────────────────────
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(draftKey(userId))
+      const draft = raw ? (JSON.parse(raw) as StoredDraft) : null
+      const fresh = draft && Date.now() - Number(draft.savedAt) < DRAFT_MAX_AGE_MS
+      // A lead or customer named in the link wins: only restore a draft made for them.
+      const sameRecipient =
+        (!initialLeadId && !initialCustomerId) ||
+        (initialLeadId && draft?.selectedLead?.id === initialLeadId) ||
+        (initialCustomerId && draft?.selectedCustomer?.id === initialCustomerId)
+      if (draft && fresh && sameRecipient && Array.isArray(draft.items)) {
+        const hasContent =
+          draft.items.length > 0 || Boolean(draft.notes) || Boolean(draft.selectedLead) || Boolean(draft.selectedCustomer)
+        if (hasContent) {
+          setMode(draft.mode === 'customer' || draft.mode === 'walkin' ? draft.mode : 'lead')
+          setSelectedLead(draft.selectedLead ?? null)
+          setSelectedCustomer(draft.selectedCustomer ?? null)
+          setNotes(typeof draft.notes === 'string' ? draft.notes : '')
+          setFreightCharges(Math.max(0, Number(draft.freightCharges) || 0))
+          setCharges({ ...EMPTY_CHARGES, ...(draft.charges ?? {}) })
+          setTerms(typeof draft.terms === 'string' ? draft.terms : null)
+          setItems(draft.items.map((item) => recalcItem({ ...buildQuoteItem(), ...item })))
+          setDraftRestored(draft.items.length > 0)
+        }
+      }
+    } catch {
+      // unreadable draft: start with an empty form
+    }
+    setDraftReady(true)
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  useEffect(() => {
+    if (!draftReady) return
+    const timer = setTimeout(() => {
+      try {
+        const empty =
+          items.length === 0 && !notes && !selectedLead && !selectedCustomer &&
+          !freightCharges && !charges.extraCharges && terms === null
+        if (empty) {
+          window.localStorage.removeItem(draftKey(userId))
+          return
+        }
+        const draft: StoredDraft = {
+          savedAt: Date.now(), mode, selectedLead, selectedCustomer, notes, freightCharges, charges, terms, items,
+        }
+        window.localStorage.setItem(draftKey(userId), JSON.stringify(draft))
+      } catch {
+        // storage full or blocked: the form still works, it just is not kept
+      }
+    }, 300)
+    return () => clearTimeout(timer)
+  }, [draftReady, userId, mode, selectedLead, selectedCustomer, notes, freightCharges, charges, terms, items])
+
+  function discardDraft() {
+    setItems([])
+    setNotes('')
+    setFreightCharges(0)
+    setCharges(EMPTY_CHARGES)
+    setTerms(null)
+    if (!initialLeadId) setSelectedLead(null)
+    if (!initialCustomerId) setSelectedCustomer(null)
+    setDraftRestored(false)
+    try { window.localStorage.removeItem(draftKey(userId)) } catch { /* nothing to remove */ }
+  }
+
   // ─── Initial selection if ids provided ───────────────────────────────────
   useEffect(() => {
     if (initialLeadId) {
@@ -554,15 +837,26 @@ export default function QuotationBuilder({
   }, [initialLeadId, initialCustomerId])
 
   // ─── Totals ───────────────────────────────────────────────────────────────
-  const totals = useMemo(() => {
-    const itemsTotal = items.reduce((s, i) => s + i.line_total, 0)
-    return {
-      subtotal: items.reduce((s, i) => s + i.line_base, 0),
-      discountTotal: items.reduce((s, i) => s + i.line_discount, 0),
-      gstTotal: items.reduce((s, i) => s + i.gst_amt, 0),
-      grandTotal: itemsTotal + freightCharges,
-    }
-  }, [items, freightCharges])
+  const totals = useMemo(
+    () =>
+      computeDocumentTotals({
+        items,
+        extraCharges: charges.extraCharges,
+        extraChargesGstPct: charges.extraGst ? charges.extraGstPct : 0,
+        freight: freightCharges,
+      }),
+    [items, charges, freightCharges],
+  )
+
+  // CGST + SGST or IGST, from the choice on the form or the recipient's state.
+  const taxChoice = useMemo(() => {
+    const customer = selectedCustomer as (Customer & { gst_number?: string | null; state?: string | null }) | null
+    const lead = selectedLead as (Lead & { state?: string | null }) | null
+    const buyer = mode === 'customer'
+      ? { gstin: customer?.gst_number, state: customer?.state }
+      : { gstin: null, state: lead?.state }
+    return resolveTaxChoice(charges.taxType, buyer, sellerGstin)
+  }, [charges.taxType, mode, selectedCustomer, selectedLead, sellerGstin])
 
   // ─── Approval detection ───────────────────────────────────────────────────
   const maxItemDiscount = items.length > 0
@@ -599,6 +893,7 @@ export default function QuotationBuilder({
         product_id: product.id,
         is_custom: false,
         name: product.name,
+        description: ((product as Product & { description?: string | null }).description ?? '').trim(),
         sku: product.sku,
         hsn_code: product.hsn_code ?? '',
         image_url: product.image_url ?? '',
@@ -612,17 +907,17 @@ export default function QuotationBuilder({
   }, [activeOffers, discountRule.max_pct])
 
   const addCustomItem = useCallback((
-    data: Pick<QuoteItem, 'name' | 'unit_price' | 'qty' | 'discount_pct' | 'gst_pct'>,
+    data: Pick<QuoteItem, 'name' | 'description' | 'image_url' | 'unit_price' | 'qty' | 'discount_pct' | 'gst_pct'>,
   ) => {
     setItems((prev) => [
       ...prev,
-      buildQuoteItem({ ...data, is_custom: true, product_id: null, sku: '', image_url: '' }),
+      buildQuoteItem({ ...data, is_custom: true, product_id: null, sku: '' }),
     ])
     setShowCustomForm(false)
   }, [])
 
   const updateItem = useCallback(
-    (id: string, patch: Partial<Pick<QuoteItem, 'qty' | 'unit_price' | 'discount_pct' | 'gst_pct'>>) => {
+    (id: string, patch: EditablePatch) => {
       setItems((prev) =>
         prev.map((item) => {
           if (item.id !== id) return item
@@ -731,9 +1026,10 @@ export default function QuotationBuilder({
     const itemInputs: QuotationItemInput[] = items.map((item) => ({
       product_id: item.product_id ?? undefined,
       is_custom: item.is_custom,
+      custom_description: item.description.trim(),
       name: item.name,
       sku: item.sku ?? undefined,
-      image_url: item.image_url ?? undefined,
+      image_url: item.image_url || undefined,
       qty: item.qty,
       unit_price: item.unit_price,
       discount_pct: item.discount_pct,
@@ -746,6 +1042,8 @@ export default function QuotationBuilder({
       items: itemInputs,
       notes: notes || undefined,
       freight_charges: freightCharges || undefined,
+      ...chargesToInput(charges),
+      terms: termsToInput(terms ?? standardTerms, standardTerms),
       asDraft,
     })
 
@@ -756,6 +1054,9 @@ export default function QuotationBuilder({
       return
     }
 
+    // Saved on the server: the copy kept in this browser is no longer needed.
+    try { window.localStorage.removeItem(draftKey(userId)) } catch { /* nothing to remove */ }
+
     toast.success(asDraft ? 'Quotation saved as draft' : 'Quotation created successfully')
     onSuccess(result.data!.id)
   }
@@ -764,6 +1065,32 @@ export default function QuotationBuilder({
 
   return (
     <div className="space-y-6">
+      {draftRestored && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-200 dark:border-blue-900/50 bg-blue-50 dark:bg-blue-950/20 px-4 py-3">
+          <p className="flex items-center gap-2 text-sm text-blue-800 dark:text-blue-300">
+            <History className="w-4 h-4 flex-none" />
+            Your unfinished quotation is back, exactly as you left it.
+          </p>
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={discardDraft}
+              className="px-3 py-1.5 text-xs font-medium rounded-lg border border-blue-200 dark:border-blue-800 text-blue-700 dark:text-blue-300 hover:bg-blue-100 dark:hover:bg-blue-900/30 transition-colors"
+            >
+              Start a new one
+            </button>
+            <button
+              type="button"
+              onClick={() => setDraftRestored(false)}
+              className="p-1.5 rounded-lg text-blue-500 hover:bg-blue-100 dark:hover:bg-blue-900/30 transition-colors"
+              aria-label="Dismiss"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* ── Header info ─────────────────────────────────────────────── */}
       <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-5 space-y-4">
         <div className="flex items-center justify-between">
@@ -1000,6 +1327,8 @@ export default function QuotationBuilder({
             />
           </div>
         </div>
+
+        <DocumentChargesFields value={charges} onChange={setCharges} resolved={taxChoice} />
       </div>
 
       {/* ── Line items ──────────────────────────────────────────────── */}
@@ -1021,10 +1350,10 @@ export default function QuotationBuilder({
         {/* Table */}
         {items.length > 0 && (
           <div className="overflow-x-auto">
-            <table className="w-full min-w-[880px]">
+            <table className="w-full min-w-[920px]">
               <thead>
                 <tr className="border-b border-zinc-100 dark:border-zinc-800">
-                  <th className="px-4 py-2.5 text-left text-xs font-medium text-zinc-500 w-64">Product</th>
+                  <th className="px-4 py-2.5 text-left text-xs font-medium text-zinc-500 w-72">Product &amp; description</th>
                   <th className="px-3 py-2.5 text-left text-xs font-medium text-zinc-500 w-24">HSN</th>
                   <th className="px-3 py-2.5 text-right text-xs font-medium text-zinc-500 w-20">Qty</th>
                   <th className="px-3 py-2.5 text-right text-xs font-medium text-zinc-500 w-28">Unit Price</th>
@@ -1064,7 +1393,7 @@ export default function QuotationBuilder({
           <div className="relative flex items-center gap-2 flex-wrap" ref={productAnchorRef}>
             <button
               type="button"
-              onClick={() => setProductSearchOpen((v) => !v)}
+              onClick={() => { setProductSearchOpen(true); setShowCustomForm(false) }}
               className={cn(
                 'flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border transition-colors',
                 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300',
@@ -1084,7 +1413,7 @@ export default function QuotationBuilder({
               )}
             >
               <QrCode className="w-3.5 h-3.5" />
-              Scan Barcode
+              Scan QR Code
             </button>
             <button
               type="button"
@@ -1098,11 +1427,6 @@ export default function QuotationBuilder({
               <Plus className="w-3.5 h-3.5" />
               Add Custom Item
             </button>
-            <ProductSearchDropdown
-              open={productSearchOpen}
-              onClose={() => setProductSearchOpen(false)}
-              onAdd={addProductItem}
-            />
           </div>
 
           {showCustomForm && (
@@ -1135,46 +1459,15 @@ export default function QuotationBuilder({
         </div>
       )}
 
+      {/* ── Terms ───────────────────────────────────────────────────── */}
+      <div className="rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 p-5">
+        <TermsField value={terms ?? standardTerms} onChange={setTerms} standardTerms={standardTerms} />
+      </div>
+
       {/* ── Totals summary ──────────────────────────────────────────── */}
       {items.length > 0 && (
         <div className="flex justify-end">
-          <div className="w-full max-w-xs rounded-xl border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 divide-y divide-zinc-100 dark:divide-zinc-800 text-sm">
-            <div className="flex justify-between px-4 py-2.5">
-              <span className="text-zinc-500">Subtotal</span>
-              <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                {formatCurrency(totals.subtotal)}
-              </span>
-            </div>
-            <div className="flex justify-between px-4 py-2.5">
-              <span className="text-zinc-500">Total Discount</span>
-              <span className="font-medium text-red-600">
-                −{formatCurrency(totals.discountTotal)}
-              </span>
-            </div>
-            <div className="flex justify-between px-4 py-2.5">
-              <span className="text-zinc-500">GST Total</span>
-              <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                {formatCurrency(totals.gstTotal)}
-              </span>
-            </div>
-            {freightCharges > 0 && (
-              <div className="flex justify-between px-4 py-2.5">
-                <span className="text-zinc-500 flex items-center gap-1.5">
-                  <Truck className="w-3.5 h-3.5" />
-                  Freight
-                </span>
-                <span className="font-medium text-zinc-900 dark:text-zinc-100">
-                  {formatCurrency(freightCharges)}
-                </span>
-              </div>
-            )}
-            <div className="flex justify-between px-4 py-3 bg-zinc-50 dark:bg-zinc-800/60 rounded-b-xl">
-              <span className="font-semibold text-zinc-900 dark:text-zinc-100">Grand Total</span>
-              <span className="font-bold text-lg text-zinc-900 dark:text-zinc-100">
-                {formatCurrency(totals.grandTotal)}
-              </span>
-            </div>
-          </div>
+          <DocumentTotalsBox totals={totals} interState={taxChoice.interState} />
         </div>
       )}
 
@@ -1226,6 +1519,12 @@ export default function QuotationBuilder({
         </div>
       </div>
 
+      <ProductPickerDialog
+        open={productSearchOpen}
+        onClose={() => setProductSearchOpen(false)}
+        onAdd={addProductItem}
+      />
+
       {/* ── Barcode scanner dialog ───────────────────────────────────── */}
       <Dialog.Root
         open={scannerOpen}
@@ -1250,7 +1549,7 @@ export default function QuotationBuilder({
             </div>
             <div className="flex items-center justify-between px-5 py-4 border-b border-zinc-200 dark:border-zinc-700">
               <Dialog.Title className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-                Scan Product Barcode
+                Scan Product QR Code
               </Dialog.Title>
               <Dialog.Close asChild>
                 <button
@@ -1263,7 +1562,7 @@ export default function QuotationBuilder({
               </Dialog.Close>
             </div>
             <Dialog.Description className="sr-only">
-              Point the camera at a product barcode or QR code to add it to the quotation
+              Point the camera at the product's QR code to add it to the quotation
             </Dialog.Description>
 
             <div className="px-5 py-5 space-y-4">
@@ -1301,7 +1600,7 @@ export default function QuotationBuilder({
                 </button>
               )}
               <p className="text-xs text-center text-zinc-400">
-                Point the camera at a product barcode or QR code
+                Point the camera at the QR code on the product&apos;s card
               </p>
             </div>
           </Dialog.Content>
@@ -1371,16 +1670,16 @@ function LineItemRow({
 }: {
   item: QuoteItem
   maxDiscountPct: number
-  onUpdate: (patch: Partial<Pick<QuoteItem, 'qty' | 'unit_price' | 'discount_pct' | 'gst_pct'>>) => void
+  onUpdate: (patch: EditablePatch) => void
   onRemove: () => void
 }) {
   const discountExceeded = item.discount_pct >= maxDiscountPct && maxDiscountPct < 100
 
   return (
-    <tr className="group hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30">
+    <tr className="group hover:bg-zinc-50/50 dark:hover:bg-zinc-800/30 align-top">
       {/* Product info */}
       <td className="px-4 py-3">
-        <div className="flex items-center gap-3">
+        <div className="flex items-start gap-3">
           <div className="w-9 h-9 rounded-md bg-zinc-100 dark:bg-zinc-800 overflow-hidden flex-none flex items-center justify-center">
             {item.image_url ? (
               <Image
@@ -1410,6 +1709,25 @@ function LineItemRow({
             )}
           </div>
         </div>
+        <textarea
+          rows={2}
+          value={item.description}
+          onChange={(e) => onUpdate({ description: e.target.value })}
+          maxLength={600}
+          placeholder="Description for the quotation (size, colour, finish…)"
+          aria-label={`Description for ${item.name}`}
+          className={cn(
+            'mt-2 w-full px-2 py-1.5 text-xs rounded-md border resize-y leading-snug',
+            'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900',
+            'placeholder:text-zinc-400 text-zinc-700 dark:text-zinc-300',
+            'focus:outline-none focus:ring-2 focus:ring-blue-500/20',
+          )}
+        />
+        {item.is_custom && (
+          <div className="mt-2">
+            <PhotoButtons compact imageUrl={item.image_url} onChange={(url) => onUpdate({ image_url: url })} />
+          </div>
+        )}
       </td>
 
       {/* HSN */}
@@ -1521,7 +1839,8 @@ function LineItemRow({
         <button
           type="button"
           onClick={onRemove}
-          className="opacity-0 group-hover:opacity-100 transition-opacity p-1 rounded-md hover:bg-red-50 dark:hover:bg-red-950/30 text-zinc-400 hover:text-red-500"
+          aria-label={`Remove ${item.name}`}
+          className="sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-opacity p-1 rounded-md hover:bg-red-50 dark:hover:bg-red-950/30 text-zinc-400 hover:text-red-500"
         >
           <Trash2 className="w-3.5 h-3.5" />
         </button>

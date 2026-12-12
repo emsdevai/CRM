@@ -65,6 +65,7 @@ export default function NewQuotationPage() {
           leadId={leadId}
           customerId={customerId}
           discountRule={discountRule}
+          userId={profile?.id}
           onSuccess={(id) => router.push(`/quotations/${id}`)}
         />
       ) : (
