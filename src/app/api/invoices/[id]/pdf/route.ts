@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { prefetchItemImages } from '@/lib/utils/fetch-image'
 import { escapeHtml } from '@/lib/documents/quotation-html'
+import { getRequestUser } from '@/lib/server/context'
 
 // Everything typed by staff or customers (names, addresses, SKUs, references) is
 // escaped before it goes into the page: `esc` for HTML, `jsString` for inline script.
@@ -38,7 +39,7 @@ export async function GET(
   // Auth check
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await getRequestUser()
 
   if (!user) {
     return new NextResponse('Unauthorized', { status: 401 })

@@ -12,6 +12,7 @@ import type {
   Customer,
   Product,
 } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 // ---------------------------------------------------------------------------
 // Search helpers (used by QuotationBuilder client component)
@@ -20,14 +21,10 @@ import type {
 export async function searchLeads(query: string): Promise<Lead[]> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return []
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role, id')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     const role = profile?.role ?? 'salesperson'
 
@@ -82,14 +79,10 @@ export async function searchLeads(query: string): Promise<Lead[]> {
 export async function searchCustomers(query: string): Promise<Customer[]> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return []
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role, id')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     const role = profile?.role ?? 'salesperson'
 
@@ -141,7 +134,7 @@ export async function searchCustomers(query: string): Promise<Customer[]> {
 export async function searchProducts(query: string): Promise<Product[]> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return []
 
     let q = supabase
@@ -195,14 +188,10 @@ export async function getQuotations(filters: {
 }) {
   try {
     const supabase = await createClient()
-    const { data: { user }, error: authError } = await supabase.auth.getUser()
+    const { data: { user }, error: authError } = await getRequestUser()
     if (authError || !user) return { data: [], count: 0, error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     const role = profile?.role ?? 'salesperson'
     const page = filters.page ?? 1
@@ -253,7 +242,7 @@ export async function getQuotationById(id: string): Promise<{
 }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { data: null, error: 'Unauthorized' }
 
     const { data, error } = await supabase
@@ -281,14 +270,10 @@ export async function getQuotationById(id: string): Promise<{
 export async function getPendingApprovals() {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { data: [], error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     const role = profile?.role ?? 'salesperson'
     if (role === 'salesperson') return { data: [], error: null }
@@ -322,13 +307,9 @@ export async function getDiscountRule(role: string) {
   const supabase = await createClient()
 
   // Check for per-person override on the current user's profile
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await getRequestUser()
   if (user) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('max_discount_pct')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
     if (profile?.max_discount_pct != null) {
       const max = profile.max_discount_pct as number
       return { min_pct: 0, max_pct: max, requires_approval_above: max }
@@ -371,14 +352,10 @@ export async function createQuotation(input: {
 }): Promise<{ data: Quotation | null; error: string | null }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { data: null, error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role, manager_id')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     const role = profile?.role ?? 'salesperson'
 
@@ -511,14 +488,10 @@ export async function approveQuotation(
 ): Promise<{ error: string | null }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     if (!profile || profile.role === 'salesperson') {
       return { error: 'Insufficient permissions' }
@@ -564,14 +537,10 @@ export async function rejectQuotation(
 ): Promise<{ error: string | null }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     if (!profile || profile.role === 'salesperson') {
       return { error: 'Insufficient permissions' }
@@ -619,7 +588,7 @@ export async function convertToInvoice(
 ): Promise<{ data: Invoice | null; error: string | null }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { data: null, error: 'Unauthorized' }
 
     // Fetch full quotation
@@ -796,14 +765,10 @@ export async function convertToInvoice(
 export async function deleteQuotation(id: string): Promise<{ error: string | null }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     if (!profile || profile.role !== 'admin') {
       return { error: 'Only admins can delete quotations' }
@@ -862,14 +827,10 @@ export async function updateQuotationMeta(
 ): Promise<{ error: string | null }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     const { data: quotation } = await supabase
       .from('quotations')
@@ -924,14 +885,10 @@ export async function updateQuotationFull(
 ): Promise<{ error: string | null }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     const { data: quotation } = await supabase
       .from('quotations')

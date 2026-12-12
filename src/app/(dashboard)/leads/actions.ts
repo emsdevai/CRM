@@ -5,6 +5,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import type { LeadFormValues } from '@/lib/validations'
 import type { LeadStage, Profile } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 // ---------------------------------------------------------------------------
 // Internal helper – get authenticated user + profile
@@ -13,14 +14,10 @@ async function requireUser() {
   const supabase = await createClient()
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await getRequestUser()
   if (!user) redirect('/login')
 
-  const { data: profileData } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
+  const { profile: profileData } = await getCurrentUserProfile()
 
   return { supabase, user, profile: profileData as Profile | null }
 }

@@ -3,6 +3,7 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import type { Invoice, InvoiceWithItems, PaymentStatus } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 // ---------------------------------------------------------------------------
 // READ
@@ -16,14 +17,10 @@ export async function getInvoices(filters: {
 }) {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { data: [], count: 0, error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     const role = profile?.role ?? 'salesperson'
     const page = filters.page ?? 1
@@ -79,7 +76,7 @@ export async function getInvoiceById(id: string): Promise<{
 }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { data: null, error: 'Unauthorized' }
 
     const { data, error } = await supabase
@@ -106,14 +103,10 @@ export async function getInvoiceById(id: string): Promise<{
 export async function getInvoiceStats() {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { data: null, error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     const role = profile?.role ?? 'salesperson'
     let query = supabase.from('invoices').select('grand_total, payment_status')
@@ -187,14 +180,10 @@ export async function updateInvoiceFull(
 ): Promise<{ error: string | null }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     // All authenticated users can update invoice details; only admin can delete
     if (!profile) return { error: 'Unauthorized' }
@@ -275,14 +264,10 @@ export async function updateInvoiceFull(
 export async function deleteInvoice(id: string): Promise<{ error: string | null }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     if (!profile || profile.role !== 'admin') {
       return { error: 'Only admins can delete invoices' }
@@ -307,7 +292,7 @@ export async function updatePaymentStatus(
 ): Promise<{ error: string | null }> {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { error: 'Unauthorized' }
 
     const { error } = await supabase

@@ -2,23 +2,8 @@
 
 import { createClient } from '@/lib/supabase/server'
 import type { Offer, Profile } from '@/lib/types/database'
+import { getCurrentUserProfile } from '@/lib/server/context'
 
-// ---------------------------------------------------------------------------
-// Helper
-// ---------------------------------------------------------------------------
-async function getCurrentUserProfile() {
-  const supabase = await createClient()
-  const { data: { user }, error } = await supabase.auth.getUser()
-  if (error || !user) return { supabase, user: null, profile: null }
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
-
-  return { supabase, user, profile: profile as Profile | null }
-}
 
 // ---------------------------------------------------------------------------
 // getOffers — admin sees all, others see active only

@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServerClient } from '@supabase/ssr'
 import { revalidatePath } from 'next/cache'
 import type { Product, Profile, ProductInsert, ProductUpdate } from '@/lib/types/database'
+import { getCurrentUserProfile } from '@/lib/server/context'
 
 // Service-role client — bypasses RLS (used for writes that the RLS policy
 // would block for salesperson even though the server action already enforces
@@ -20,19 +21,6 @@ function createServiceClient() {
 // Helpers
 // ---------------------------------------------------------------------------
 
-async function getCurrentUserProfile() {
-  const supabase = await createClient()
-  const { data: { user }, error } = await supabase.auth.getUser()
-  if (error || !user) return { supabase, user: null, profile: null }
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
-
-  return { supabase, user, profile: profile as Profile | null }
-}
 
 function sanitizeForRole(products: Product[], role: Profile['role']): Product[] {
   if (role !== 'salesperson') return products

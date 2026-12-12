@@ -2,6 +2,7 @@ import { redirect } from 'next/navigation'
 import { createClient } from '@/lib/supabase/server'
 import { LeadsShell } from '@/components/leads/leads-shell'
 import type { LeadWithAssignee, Profile, Role } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser, getTeamMemberIds } from '@/lib/server/context'
 
 interface LeadsPageProps {
   searchParams: Promise<{
@@ -24,14 +25,10 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   // ── Auth ──────────────────────────────────────────────────────────────────
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await getRequestUser()
   if (!user) redirect('/login')
 
-  const { data: profileData } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
+  const { profile: profileData } = await getCurrentUserProfile()
 
   const profile = profileData as Profile | null
   if (!profile) redirect('/login')
@@ -41,11 +38,7 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   if (profile.role === 'salesperson') {
     scopeIds = [user.id]
   } else if (profile.role === 'manager') {
-    const { data: team } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('manager_id', user.id)
-    scopeIds = [user.id, ...((team ?? []).map((t: { id: string }) => t.id))]
+    scopeIds = [user.id, ...(await getTeamMemberIds(user.id))]
   }
   // admin: empty scopeIds = no filter = all leads
 
@@ -60,8 +53,6 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
     salespeopleQuery = salespeopleQuery.in('id', scopeIds)
   }
 
-  const { data: salespeople } = await salespeopleQuery
-  const typedSalespeople = (salespeople ?? []) as Profile[]
 
   // ── Fetch leads ───────────────────────────────────────────────────────────
   let leadsQuery = supabase
@@ -87,16 +78,21 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
     leadsQuery = leadsQuery.eq('assigned_to', assigneeFilter)
   }
 
-  const { data: leadsData } = await leadsQuery
-
-  const leads = (leadsData ?? []) as unknown as LeadWithAssignee[]
 
   // ── Compute stats (from unfiltered scope) ─────────────────────────────────
   let statsQuery = supabase.from('leads').select('stage, updated_at')
   if (scopeIds.length > 0) {
     statsQuery = statsQuery.in('assigned_to', scopeIds)
   }
-  const { data: allLeads } = await statsQuery
+
+  // The three reads are independent — run them together.
+  const [{ data: salespeople }, { data: leadsData }, { data: allLeads }] = await Promise.all([
+    salespeopleQuery,
+    leadsQuery,
+    statsQuery,
+  ])
+  const typedSalespeople = (salespeople ?? []) as Profile[]
+  const leads = (leadsData ?? []) as unknown as LeadWithAssignee[]
   const allLeadsData = (allLeads ?? []) as Array<{
     stage: string
     updated_at: string

@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/shared/page-header'
 import { QuotationEditForm } from '@/components/quotations/quotation-edit-form'
 import type { QuotationItem } from '@/lib/types/database'
 import { quotationLabel } from '@/lib/quotation'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -14,14 +15,10 @@ export default async function QuotationEditPage({ params }: PageProps) {
   const { id } = await params
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await getRequestUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+  const { profile: profile } = await getCurrentUserProfile()
 
   const role = profile?.role ?? 'salesperson'
 

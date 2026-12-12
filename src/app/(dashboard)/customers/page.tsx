@@ -7,6 +7,7 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import { CustomerDeleteButton } from '@/components/customers/customer-delete-button'
 import type { Customer, Profile } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser, getTeamMemberIds } from '@/lib/server/context'
 
 interface CustomersPageProps {
   searchParams: Promise<{
@@ -30,14 +31,10 @@ export default async function CustomersPage({
   // ── Auth ──────────────────────────────────────────────────────────────────
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await getRequestUser()
   if (!user) redirect('/login')
 
-  const { data: profileData } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
+  const { profile: profileData } = await getCurrentUserProfile()
 
   const profile = profileData as Profile | null
   if (!profile) redirect('/login')
@@ -48,11 +45,7 @@ export default async function CustomersPage({
   // Salespersons need to see every customer to make quotations/invoices for them.
   let scopeIds: string[] = []
   if (profile.role === 'manager') {
-    const { data: team } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('manager_id', user.id)
-    scopeIds = [user.id, ...((team ?? []).map((t: { id: string }) => t.id))]
+    scopeIds = [user.id, ...(await getTeamMemberIds(user.id))]
   }
 
   // ── Stats – fetch all customer spend for accurate totals ──────────────────
@@ -64,12 +57,6 @@ export default async function CustomersPage({
     statsQuery = statsQuery.in('salesperson_id', scopeIds)
   }
 
-  const { data: allCustomers } = await statsQuery
-  const statsData = (allCustomers ?? []) as Pick<Customer, 'total_spent' | 'id'>[]
-
-  const totalCustomers = statsData.length
-  const totalRevenue = statsData.reduce((sum, c) => sum + (c.total_spent ?? 0), 0)
-  const avgSpend = totalCustomers > 0 ? totalRevenue / totalCustomers : 0
 
   // ── Paginated customer list ───────────────────────────────────────────────
   let listQuery = supabase
@@ -87,7 +74,17 @@ export default async function CustomersPage({
     )
   }
 
-  const { data: customersData } = await listQuery
+  // Stats and the visible page are independent — fetch them together.
+  const [{ data: allCustomers }, { data: customersData }] = await Promise.all([
+    statsQuery,
+    listQuery,
+  ])
+
+  const statsData = (allCustomers ?? []) as Pick<Customer, 'total_spent' | 'id'>[]
+  const totalCustomers = statsData.length
+  const totalRevenue = statsData.reduce((sum, c) => sum + (c.total_spent ?? 0), 0)
+  const avgSpend = totalCustomers > 0 ? totalRevenue / totalCustomers : 0
+
   const customers = (customersData ?? []) as Customer[]
 
   // ── Order count + last order date per customer ───────────────────────────

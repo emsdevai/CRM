@@ -10,6 +10,7 @@ import { ApprovalActions } from '@/components/quotations/approval-actions'
 import { QuotationAdminActions } from '@/components/quotations/quotation-admin-actions'
 import type { QuotationStage } from '@/lib/types/database'
 import { quotationLabel } from '@/lib/quotation'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 const STAGE_TABS = [
   { label: 'All', value: 'all' },
@@ -29,14 +30,10 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
 
   // Auth check
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await getRequestUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+  const { profile: profile } = await getCurrentUserProfile()
 
   const role = profile?.role ?? 'salesperson'
   const isManagerOrAdmin = role === 'admin' || role === 'manager'

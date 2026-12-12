@@ -4,6 +4,7 @@ import { getInvoiceById } from '@/lib/actions/invoices'
 import { PageHeader } from '@/components/shared/page-header'
 import { InvoiceEditForm } from '@/components/invoices/invoice-edit-form'
 import type { InvoiceItem } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -13,14 +14,10 @@ export default async function InvoiceEditPage({ params }: PageProps) {
   const { id } = await params
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await getRequestUser()
   if (!user) redirect('/login')
 
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+  const { profile: profile } = await getCurrentUserProfile()
 
   // All roles can edit invoices (admin can delete/void; others can update freight, payment, items)
   if (!user) redirect('/login')

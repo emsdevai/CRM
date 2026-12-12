@@ -11,6 +11,7 @@ import {
 import { quotationLabel } from '@/lib/quotation'
 import { toISTDate } from '@/lib/utils/dates'
 import { prefetchItemImages } from '@/lib/utils/fetch-image'
+import { getRequestUser } from '@/lib/server/context'
 
 type Row = Record<string, any>
 
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await getRequestUser()
   if (!user) return new NextResponse('Unauthorized', { status: 401 })
 
   // Row Level Security decides whether this user may see the quotation.

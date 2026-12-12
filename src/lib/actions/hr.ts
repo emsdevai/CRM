@@ -16,6 +16,7 @@ import type {
   Profile,
   StoreSettings,
 } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 // ---------------------------------------------------------------------------
 // Service client (bypasses RLS)
@@ -35,9 +36,9 @@ function createServiceClient() {
 // ---------------------------------------------------------------------------
 async function getCurrentUser() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await getRequestUser()
   if (!user) throw new Error('Not authenticated')
-  const { data: profile } = await supabase.from('profiles').select('*').eq('id', user.id).single()
+  const { profile: profile } = await getCurrentUserProfile()
   return { supabase, user, profile: profile as Profile }
 }
 

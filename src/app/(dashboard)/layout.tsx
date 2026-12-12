@@ -1,7 +1,7 @@
 import { redirect } from 'next/navigation'
-import { createClient } from '@/lib/supabase/server'
 import { DashboardShell } from '@/components/layout/dashboard-shell'
 import type { Profile } from '@/lib/types/database'
+import { getCurrentUserProfile } from '@/lib/server/context'
 
 // Demo profile used when NEXT_PUBLIC_DEMO_MODE=true
 const DEMO_PROFILE: Profile = {
@@ -28,29 +28,14 @@ export default async function DashboardLayout({
     return <DashboardShell profile={DEMO_PROFILE}>{children}</DashboardShell>
   }
 
-  const supabase = await createClient()
+  // ── Auth guard + profile ──────────────────────────────────────────────────
+  // Shared with the page and its data helpers: one check and one profile read
+  // per request.
+  const { user, profile } = await getCurrentUserProfile()
 
-  // ── Auth guard ────────────────────────────────────────────────────────────
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
-
-  if (!user) {
+  if (!user || !profile) {
     redirect('/login')
   }
-
-  // ── Profile fetch ─────────────────────────────────────────────────────────
-  const { data: profileData, error } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
-
-  if (error || !profileData) {
-    redirect('/login')
-  }
-
-  const profile = profileData as Profile
 
   return <DashboardShell profile={profile}>{children}</DashboardShell>
 }

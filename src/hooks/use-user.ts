@@ -95,9 +95,13 @@ export function useUser(): UseUserReturn {
     const init = async () => {
       setLoading(true)
 
+      // The session is already in the browser; reading it needs no network call.
+      // (This hook only drives what the UI shows — every read and write is still
+      // checked on the server and by row-level security.)
       const {
-        data: { user: authUser },
-      } = await supabase.auth.getUser()
+        data: { session },
+      } = await supabase.auth.getSession()
+      const authUser = session?.user ?? null
 
       if (!mounted) return
 

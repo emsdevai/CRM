@@ -29,10 +29,29 @@ export async function updateSession(request: NextRequest) {
   )
 
   // Refresh the session – MUST be called before any other Supabase work.
-  // Do NOT destructure user out of getSession(); use getUser() for security.
-  const {
-    data: { user },
-  } = await supabase.auth.getUser()
+  //
+  // getClaims() reads the session cookie, refreshes the token if it is about to
+  // expire, then verifies the JWT signature and expiry against the project's public
+  // signing keys (cached in memory). That makes this a local check on almost every
+  // request instead of a call to the Auth server on every navigation and prefetch.
+  // Never trust getSession().user here — only verified claims or getUser().
+  let userId: string | null = null
+  try {
+    const { data, error } = await supabase.auth.getClaims()
+    const sub = data?.claims?.sub
+    if (!error && typeof sub === 'string' && sub.length > 0) userId = sub
+  } catch {
+    // fall through to the Auth server
+  }
 
-  return { supabaseResponse, user }
+  if (!userId) {
+    // No session (returns at once, no network), or local verification was not
+    // possible — ask the Auth server, exactly as before.
+    const {
+      data: { user },
+    } = await supabase.auth.getUser()
+    userId = user?.id ?? null
+  }
+
+  return { supabaseResponse, user: userId ? { id: userId } : null }
 }

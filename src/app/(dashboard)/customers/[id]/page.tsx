@@ -17,6 +17,7 @@ import { formatCurrency, formatDate, getInitials } from '@/lib/utils'
 import { cn } from '@/lib/utils'
 import { CustomerAdminActions } from '@/components/customers/customer-admin-actions'
 import type { Customer, Invoice, Lead, Profile } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 interface CustomerDetailPageProps {
   params: Promise<{ id: string }>
@@ -32,32 +33,20 @@ export default async function CustomerDetailPage({
   // ── Auth ──────────────────────────────────────────────────────────────────
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await getRequestUser()
   if (!user) redirect('/login')
 
-  const { data: profileData } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
+  const { profile: profileData } = await getCurrentUserProfile()
 
   const profile = profileData as Profile | null
   if (!profile) redirect('/login')
 
-  // ── Fetch customer ────────────────────────────────────────────────────────
-  const { data: customerData, error } = await supabase
-    .from('customers')
-    .select('*')
-    .eq('id', id)
-    .single()
-
-  if (error || !customerData) notFound()
-  const customer = customerData as Customer
-
-  // ── Fetch invoices ────────────────────────────────────────────────────────
-  const { data: invoicesData } = await supabase
-    .from('invoices')
-    .select(`
+  // ── Customer and their invoices — independent, fetched together ───────────
+  const [{ data: customerData, error }, { data: invoicesData }] = await Promise.all([
+    supabase.from('customers').select('*').eq('id', id).single(),
+    supabase
+      .from('invoices')
+      .select(`
       id,
       invoice_no,
       invoice_date,
@@ -65,56 +54,46 @@ export default async function CustomerDetailPage({
       payment_status,
       created_at
     `)
-    .eq('customer_id', id)
-    .order('invoice_date', { ascending: false })
+      .eq('customer_id', id)
+      .order('invoice_date', { ascending: false }),
+  ])
+
+  if (error || !customerData) notFound()
+  const customer = customerData as Customer
 
   const invoices = (invoicesData ?? []) as Pick<
     Invoice,
     'id' | 'invoice_no' | 'invoice_date' | 'grand_total' | 'payment_status' | 'created_at'
   >[]
 
-  // ── Fetch invoice items for product summary ───────────────────────────────
+  // ── Items, salesperson and original lead — second round, also together ────
   const invoiceIds = invoices.map(i => i.id)
   let productsByInvoice: Record<string, string[]> = {}
 
-  if (invoiceIds.length > 0) {
-    const { data: itemsData } = await supabase
-      .from('invoice_items')
-      .select('invoice_id, name')
-      .in('invoice_id', invoiceIds)
+  const [itemsResult, salespersonResult, leadResult] = await Promise.all([
+    invoiceIds.length > 0
+      ? supabase.from('invoice_items').select('invoice_id, name').in('invoice_id', invoiceIds)
+      : null,
+    customer.salesperson_id
+      ? supabase.from('profiles').select('*').eq('id', customer.salesperson_id).single()
+      : null,
+    customer.lead_id
+      ? supabase.from('leads').select('*').eq('id', customer.lead_id).single()
+      : null,
+  ])
 
-    ;(itemsData ?? []).forEach((item: { invoice_id: string; name: string | null }) => {
-      if (!item.invoice_id) return
-      if (!productsByInvoice[item.invoice_id]) {
-        productsByInvoice[item.invoice_id] = []
-      }
-      if (item.name) {
-        productsByInvoice[item.invoice_id].push(item.name)
-      }
-    })
-  }
+  ;((itemsResult?.data ?? []) as { invoice_id: string; name: string | null }[]).forEach((item) => {
+    if (!item.invoice_id) return
+    if (!productsByInvoice[item.invoice_id]) {
+      productsByInvoice[item.invoice_id] = []
+    }
+    if (item.name) {
+      productsByInvoice[item.invoice_id].push(item.name)
+    }
+  })
 
-  // ── Fetch salesperson ─────────────────────────────────────────────────────
-  let salesperson: Profile | null = null
-  if (customer.salesperson_id) {
-    const { data: spData } = await supabase
-      .from('profiles')
-      .select('*')
-      .eq('id', customer.salesperson_id)
-      .single()
-    salesperson = spData as Profile | null
-  }
-
-  // ── Fetch original lead ───────────────────────────────────────────────────
-  let lead: Lead | null = null
-  if (customer.lead_id) {
-    const { data: leadData } = await supabase
-      .from('leads')
-      .select('*')
-      .eq('id', customer.lead_id)
-      .single()
-    lead = leadData as Lead | null
-  }
+  const salesperson = (salespersonResult?.data ?? null) as Profile | null
+  const lead = (leadResult?.data ?? null) as Lead | null
 
   // ── Compute stats ─────────────────────────────────────────────────────────
   const ordersCount = invoices.length

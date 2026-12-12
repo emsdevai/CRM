@@ -1,5 +1,6 @@
 'use server'
 
+import { cache } from 'react'
 import { createServerClient } from '@supabase/ssr'
 import { cookies } from 'next/headers'
 
@@ -89,7 +90,7 @@ function makeDemoClient() {
 // ---------------------------------------------------------------------------
 // Real client
 // ---------------------------------------------------------------------------
-export async function createClient() {
+const getRequestClient = cache(async () => {
   if (process.env.NEXT_PUBLIC_DEMO_MODE === 'true') {
     return makeDemoClient()
   }
@@ -117,4 +118,14 @@ export async function createClient() {
       },
     },
   )
+})
+
+/**
+ * The Supabase client for the current request.
+ *
+ * One client is shared by everything that renders in the same request (layout, page,
+ * and every data helper they call), so the session cookie is parsed once.
+ */
+export async function createClient() {
+  return getRequestClient()
 }

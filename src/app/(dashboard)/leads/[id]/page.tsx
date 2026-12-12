@@ -17,6 +17,7 @@ import type {
   Quotation,
   Role,
 } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser, getTeamMemberIds } from '@/lib/server/context'
 
 interface LeadDetailPageProps {
   params: Promise<{ id: string }>
@@ -32,60 +33,15 @@ export default async function LeadDetailPage({
   // ── Auth ──────────────────────────────────────────────────────────────────
   const {
     data: { user },
-  } = await supabase.auth.getUser()
+  } = await getRequestUser()
   if (!user) redirect('/login')
 
-  const { data: profileData } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
+  const { profile: profileData } = await getCurrentUserProfile()
 
   const profile = profileData as Profile | null
   if (!profile) redirect('/login')
 
-  // ── Fetch lead ────────────────────────────────────────────────────────────
-  const { data: leadData, error: leadError } = await supabase
-    .from('leads')
-    .select('*')
-    .eq('id', id)
-    .single()
-
-  if (leadError || !leadData) notFound()
-  const lead = leadData as Lead
-
-  // ── Fetch activities ──────────────────────────────────────────────────────
-  const { data: activitiesData } = await supabase
-    .from('lead_activities')
-    .select('*')
-    .eq('lead_id', id)
-    .order('created_at', { ascending: false })
-
-  const activities = (activitiesData ?? []) as LeadActivity[]
-
-  // ── Fetch all profiles for name resolution ────────────────────────────────
-  const { data: allProfilesData } = await supabase
-    .from('profiles')
-    .select('*')
-
-  const allProfiles = (allProfilesData ?? []) as Profile[]
-  const profileMap = Object.fromEntries(allProfiles.map(p => [p.id, p]))
-
-  const assignee = lead.assigned_to ? profileMap[lead.assigned_to] ?? null : null
-
-  // ── Fetch quotations linked to this lead ──────────────────────────────────
-  const { data: quotationsData } = await supabase
-    .from('quotations')
-    .select('id, stage, grand_total, created_at')
-    .eq('lead_id', id)
-    .order('created_at', { ascending: false })
-
-  const quotations = (quotationsData ?? []) as Pick<
-    Quotation,
-    'id' | 'stage' | 'grand_total' | 'created_at'
-  >[]
-
-  // ── Salespeople for edit form ─────────────────────────────────────────────
+  // ── Salespeople for the edit form (managers only see their own team) ──────
   let salespeopleQuery = supabase
     .from('profiles')
     .select('*')
@@ -93,15 +49,48 @@ export default async function LeadDetailPage({
     .order('name')
 
   if (profile.role === 'manager') {
-    const { data: team } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('manager_id', user.id)
-    const teamIds = [user.id, ...((team ?? []).map((t: { id: string }) => t.id))]
+    const teamIds = [user.id, ...(await getTeamMemberIds(user.id))]
     salespeopleQuery = salespeopleQuery.in('id', teamIds)
   }
 
-  const { data: salespeople } = await salespeopleQuery
+  // ── Lead, timeline, people and quotations — independent, fetched together ─
+  const [
+    { data: leadData, error: leadError },
+    { data: activitiesData },
+    { data: allProfilesData },
+    { data: quotationsData },
+    { data: salespeople },
+  ] = await Promise.all([
+    supabase.from('leads').select('*').eq('id', id).single(),
+    supabase
+      .from('lead_activities')
+      .select('*')
+      .eq('lead_id', id)
+      .order('created_at', { ascending: false }),
+    supabase.from('profiles').select('*'),
+    supabase
+      .from('quotations')
+      .select('id, stage, grand_total, created_at')
+      .eq('lead_id', id)
+      .order('created_at', { ascending: false }),
+    salespeopleQuery,
+  ])
+
+  if (leadError || !leadData) notFound()
+  const lead = leadData as Lead
+
+  const activities = (activitiesData ?? []) as LeadActivity[]
+
+  const allProfiles = (allProfilesData ?? []) as Profile[]
+  const profileMap = Object.fromEntries(allProfiles.map(p => [p.id, p]))
+
+  const assignee = lead.assigned_to ? profileMap[lead.assigned_to] ?? null : null
+
+  const quotations = (quotationsData ?? []) as Pick<
+    Quotation,
+    'id' | 'stage' | 'grand_total' | 'created_at'
+  >[]
+
   const typedSalespeople = (salespeople ?? []) as Profile[]
 
   // ── Demographic check ─────────────────────────────────────────────────────

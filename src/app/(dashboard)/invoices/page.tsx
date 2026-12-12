@@ -10,6 +10,7 @@ import { DeliveryStatusBadge, DueLabel } from '@/components/deliveries/delivery-
 import { todayIST } from '@/lib/utils/dates'
 import { formatCurrency, formatDate } from '@/lib/utils'
 import type { PaymentStatus } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 const PAYMENT_TABS = [
   { label: 'All', value: 'all' },
@@ -30,14 +31,10 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
   const { status = 'all', search = '', page = '1' } = await searchParams
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await getRequestUser()
   if (!user) redirect('/login')
 
-  const { data: profileData } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+  const { profile: profileData } = await getCurrentUserProfile()
   const isAdmin = profileData?.role === 'admin'
 
   const currentPage = parseInt(page) || 1

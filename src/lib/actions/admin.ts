@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServerClient } from '@supabase/ssr'
 import { revalidatePath } from 'next/cache'
 import type { Profile, Role } from '@/lib/types/database'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 // ---------------------------------------------------------------------------
 // Guard: admin only
@@ -11,13 +12,9 @@ import type { Profile, Role } from '@/lib/types/database'
 
 async function requireAdmin() {
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await getRequestUser()
   if (!user) throw new Error('Unauthorized')
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+  const { profile: profile } = await getCurrentUserProfile()
   if (profile?.role !== 'admin') throw new Error('Admin access required')
   return { supabase, user }
 }
@@ -280,14 +277,10 @@ export async function updateBusinessSettings(
 export async function getSalespersonLeaderboard() {
   try {
     const supabase = await createClient()
-    const { data: { user } } = await supabase.auth.getUser()
+    const { data: { user } } = await getRequestUser()
     if (!user) return { data: [], error: 'Unauthorized' }
 
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single()
+    const { profile: profile } = await getCurrentUserProfile()
 
     // Fetch all profiles (scoped)
     let profileQuery = supabase

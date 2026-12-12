@@ -9,23 +9,8 @@ import type {
   Product,
   CategoryRevenue,
 } from '@/lib/types/database'
+import { getCurrentUserProfile, getTeamMemberIds } from '@/lib/server/context'
 
-// ---------------------------------------------------------------------------
-// Helper: get current user + profile
-// ---------------------------------------------------------------------------
-async function getCurrentUserProfile() {
-  const supabase = await createClient()
-  const { data: { user }, error: authError } = await supabase.auth.getUser()
-  if (authError || !user) return { supabase, user: null, profile: null }
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
-
-  return { supabase, user, profile: profile as Profile | null }
-}
 
 // ---------------------------------------------------------------------------
 // Helper: build assignee ID list for role-based scoping
@@ -37,12 +22,7 @@ async function getScopedUserIds(
   if (profile.role === 'admin') return []            // empty means "all"
 
   if (profile.role === 'manager') {
-    const { data: teamMembers } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('manager_id', profile.id)
-
-    const ids = (teamMembers ?? []).map((m: { id: string }) => m.id)
+    const ids = await getTeamMemberIds(profile.id)
     return [profile.id, ...ids]
   }
 

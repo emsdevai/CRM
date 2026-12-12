@@ -3,23 +3,8 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import type { Customer, CustomerWithInvoices, Profile } from '@/lib/types/database'
+import { getCurrentUserProfile, getTeamMemberIds } from '@/lib/server/context'
 
-// ---------------------------------------------------------------------------
-// Helper
-// ---------------------------------------------------------------------------
-async function getCurrentUserProfile() {
-  const supabase = await createClient()
-  const { data: { user }, error } = await supabase.auth.getUser()
-  if (error || !user) return { supabase, user: null, profile: null }
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
-
-  return { supabase, user, profile: profile as Profile | null }
-}
 
 async function getScopedUserIds(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -31,11 +16,7 @@ async function getScopedUserIds(
   if (profile.role === 'admin' || profile.role === 'salesperson') return []
 
   if (profile.role === 'manager') {
-    const { data: teamMembers } = await supabase
-      .from('profiles')
-      .select('id')
-      .eq('manager_id', profile.id)
-    const ids = (teamMembers ?? []).map((m: { id: string }) => m.id)
+    const ids = await getTeamMemberIds(profile.id)
     return [profile.id, ...ids]
   }
 

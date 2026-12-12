@@ -14,6 +14,7 @@ import { DeliveryEditor } from '@/components/deliveries/delivery-editor'
 import { DeliveryStatusBadge, DueLabel } from '@/components/deliveries/delivery-badge'
 import { formatDay12, toISTDate, todayIST } from '@/lib/utils/dates'
 import { quotationLabel } from '@/lib/quotation'
+import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 interface PageProps {
   params: Promise<{ id: string }>
@@ -23,14 +24,10 @@ export default async function InvoiceDetailPage({ params }: PageProps) {
   const { id } = await params
 
   const supabase = await createClient()
-  const { data: { user } } = await supabase.auth.getUser()
+  const { data: { user } } = await getRequestUser()
   if (!user) redirect('/login')
 
-  const { data: profileData } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single()
+  const { profile: profileData } = await getCurrentUserProfile()
   const role = profileData?.role ?? 'salesperson'
 
   const { data: invoice, error } = await getInvoiceById(id)

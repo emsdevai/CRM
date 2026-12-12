@@ -3,24 +3,12 @@
 import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import type { Offer, Profile, OfferInsert, OfferUpdate, Product } from '@/lib/types/database'
+import { getCurrentUserProfile } from '@/lib/server/context'
 
 // ---------------------------------------------------------------------------
 // Helper
 // ---------------------------------------------------------------------------
 
-async function getCurrentUserProfile() {
-  const supabase = await createClient()
-  const { data: { user }, error } = await supabase.auth.getUser()
-  if (error || !user) return { supabase, user: null, profile: null }
-
-  const { data: profile } = await supabase
-    .from('profiles')
-    .select('*')
-    .eq('id', user.id)
-    .single()
-
-  return { supabase, user, profile: profile as Profile | null }
-}
 
 // ---------------------------------------------------------------------------
 // getOffers — all offers (admin/manager see all; salesperson sees only active)
