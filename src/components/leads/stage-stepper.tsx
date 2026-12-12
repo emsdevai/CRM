@@ -11,15 +11,17 @@ import type { LeadStage } from '@/lib/types/database'
 interface StageStepperProps {
   leadId: string
   currentStage: LeadStage
+  /** Shows the stage without letting it be changed. */
+  readOnly?: boolean
 }
 
-export function StageStepper({ leadId, currentStage }: StageStepperProps) {
+export function StageStepper({ leadId, currentStage, readOnly = false }: StageStepperProps) {
   const [isPending, startTransition] = useTransition()
 
   const currentIndex = LEAD_STAGES.indexOf(currentStage)
 
   function handleStageClick(stage: string) {
-    if (stage === currentStage || isPending) return
+    if (readOnly || stage === currentStage || isPending) return
 
     startTransition(async () => {
       const result = await setLeadStage(leadId, stage as LeadStage)
@@ -64,15 +66,16 @@ export function StageStepper({ leadId, currentStage }: StageStepperProps) {
             stateStyles =
               'bg-zinc-50 border-zinc-200 text-zinc-500'
           } else {
-            stateStyles =
-              'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-50 hover:border-zinc-300'
+            stateStyles = readOnly
+              ? 'bg-white border-zinc-200 text-zinc-600'
+              : 'bg-white border-zinc-200 text-zinc-600 hover:bg-zinc-50 hover:border-zinc-300'
           }
 
           return (
             <button
               key={stage}
               type="button"
-              disabled={isPending || isCurrent}
+              disabled={readOnly || isPending || isCurrent}
               onClick={() => handleStageClick(stage)}
               className={cn(
                 'w-full flex items-center gap-2.5 px-3 py-2 rounded-lg border text-sm transition-colors text-left',

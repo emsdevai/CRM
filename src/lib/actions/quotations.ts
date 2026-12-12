@@ -14,6 +14,7 @@ import type {
   Product,
 } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser, isMissingColumnError } from '@/lib/server/context'
+import { checkLeadEdit } from '@/lib/server/lead-guard'
 import {
   computeDocumentTotals,
   documentExtraColumns,
@@ -439,6 +440,12 @@ export async function createQuotation(input: {
     const { profile: profile } = await getCurrentUserProfile()
 
     const role = profile?.role ?? 'salesperson'
+
+    // A quotation for a lead can only be made by someone who may change that lead.
+    if (input.lead_id) {
+      const allowed = await checkLeadEdit(input.lead_id)
+      if (!allowed.ok) return { data: null, error: allowed.error }
+    }
 
     // Calculate line items
     const calculatedItems = input.items.map((item) => {
@@ -1080,7 +1087,7 @@ export async function updateQuotationFull(
 
     const { data: quotation } = await supabase
       .from('quotations')
-      .select('created_by, stage')
+      .select('created_by, stage, lead_id')
       .eq('id', id)
       .single()
 
@@ -1095,6 +1102,12 @@ export async function updateQuotationFull(
     }
 
     if (input.items.length === 0) return { error: 'Add at least one item' }
+
+    // Moving the quotation onto another lead needs the right to change that lead.
+    if (input.lead_id && input.lead_id !== (quotation as { lead_id?: string | null }).lead_id) {
+      const allowed = await checkLeadEdit(input.lead_id)
+      if (!allowed.ok) return { error: allowed.error }
+    }
 
     // Recalculate line items
     const calculatedItems = input.items.map((item) => {

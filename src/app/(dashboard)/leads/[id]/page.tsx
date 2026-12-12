@@ -1,6 +1,6 @@
 import { notFound, redirect } from 'next/navigation'
 import Link from 'next/link'
-import { Phone, Mail, MapPin, User, Calendar, IndianRupee } from 'lucide-react'
+import { Phone, Mail, MapPin, User, Calendar, IndianRupee, Eye } from 'lucide-react'
 import { createClient } from '@/lib/supabase/server'
 import { PageHeader } from '@/components/shared/page-header'
 import { StageBadge } from '@/components/shared/status-badge'
@@ -18,6 +18,8 @@ import type {
   Role,
 } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser, getTeamMemberIds } from '@/lib/server/context'
+import { canEditLead } from '@/lib/lead-access'
+import { getStaffDirectory } from '@/lib/server/staff-directory'
 
 interface LeadDetailPageProps {
   params: Promise<{ id: string }>
@@ -51,9 +53,9 @@ export default async function LeadDetailPage({
     salespeopleQuery = salespeopleQuery.in('role', ['salesperson', 'manager'])
   }
 
+  const reportIds = profile.role === 'manager' ? await getTeamMemberIds(user.id) : []
   if (profile.role === 'manager') {
-    const teamIds = [user.id, ...(await getTeamMemberIds(user.id))]
-    salespeopleQuery = salespeopleQuery.in('id', teamIds)
+    salespeopleQuery = salespeopleQuery.in('id', [user.id, ...reportIds])
   }
 
   // ── Lead, timeline, people and quotations — independent, fetched together ─
@@ -70,7 +72,7 @@ export default async function LeadDetailPage({
       .select('*')
       .eq('lead_id', id)
       .order('created_at', { ascending: false }),
-    supabase.from('profiles').select('*'),
+    getStaffDirectory(supabase).then(data => ({ data })),
     supabase
       .from('quotations')
       .select('id, stage, grand_total, created_at')
@@ -95,6 +97,13 @@ export default async function LeadDetailPage({
   >[]
 
   const typedSalespeople = (salespeople ?? []) as Profile[]
+
+  // Everyone can open the lead; only an admin, the assigned salesperson or
+  // their manager can change it or make a quotation for it.
+  const canEdit = canEditLead(
+    { role: profile.role as Role, userId: user.id, teamIds: reportIds },
+    lead.assigned_to,
+  )
 
   // ── Demographic check ─────────────────────────────────────────────────────
   const demo = lead.demographic ?? {}
@@ -322,6 +331,7 @@ export default async function LeadDetailPage({
             activities={activities}
             profiles={allProfiles}
             leadId={id}
+            canAddNote={canEdit}
           />
         </div>
 
@@ -342,7 +352,21 @@ export default async function LeadDetailPage({
           )}
 
           {/* Stage Stepper */}
-          <StageStepper leadId={id} currentStage={lead.stage} />
+          {!canEdit && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 p-4">
+              <Eye className="mt-0.5 h-4 w-4 flex-shrink-0 text-amber-700" />
+              <div>
+                <p className="text-sm font-semibold text-amber-900">View only</p>
+                <p className="mt-0.5 text-xs text-amber-800">
+                  {assignee
+                    ? `This lead is assigned to ${assignee.name ?? assignee.email}. Only they or an admin can edit it or create a quotation.`
+                    : 'This lead is not assigned to anyone yet. An admin can assign it.'}
+                </p>
+              </div>
+            </div>
+          )}
+
+          <StageStepper leadId={id} currentStage={lead.stage} readOnly={!canEdit} />
 
           {/* Admin: Reassign lead */}
           {profile.role === 'admin' && (
@@ -358,6 +382,7 @@ export default async function LeadDetailPage({
             lead={lead}
             salespeople={typedSalespeople}
             userRole={profile.role as Role}
+            canEdit={canEdit}
           />
 
           {/* Linked Quotations */}
@@ -374,12 +399,12 @@ export default async function LeadDetailPage({
             {quotations.length === 0 ? (
               <div className="px-4 py-6 text-center">
                 <p className="text-sm text-zinc-500">No quotations yet</p>
-                <a
+                {canEdit && <a
                   href={`/quotations/new?lead_id=${id}`}
                   className="mt-2 inline-flex items-center text-xs font-medium text-blue-700 hover:underline"
                 >
                   Create one →
-                </a>
+                </a>}
               </div>
             ) : (
               <div className="divide-y divide-zinc-100">

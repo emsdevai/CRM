@@ -31,6 +31,9 @@ interface LeadsShellProps {
   currentSearch: string
   currentAssignee: string
   userRole: Role
+  /** Everyone a lead can be assigned to — for the "assigned to" filter. */
+  filterPeople: Profile[]
+  currentUserId: string
 }
 
 export function LeadsShell({
@@ -42,6 +45,8 @@ export function LeadsShell({
   currentSearch,
   currentAssignee,
   userRole,
+  filterPeople,
+  currentUserId,
 }: LeadsShellProps) {
   const router = useRouter()
   const searchParams = useSearchParams()
@@ -220,17 +225,17 @@ export function LeadsShell({
           </select>
         </div>
 
-        {/* Assigned To filter (manager/admin only) */}
-        {userRole !== 'salesperson' && salespeople.length > 0 && (
+        {/* Assigned To filter — everyone sees every lead, so everyone can narrow it */}
+        {filterPeople.length > 0 && (
           <select
             defaultValue={currentAssignee}
             onChange={e => pushParam('assignee', e.target.value)}
             className="py-2 px-3 rounded-lg border border-zinc-300 text-sm text-zinc-900 bg-white outline-none focus:ring-2 focus:ring-blue-700/25 focus:border-blue-700 transition-shadow"
           >
             <option value="">All Salespeople</option>
-            {salespeople.map(sp => (
+            {filterPeople.map(sp => (
               <option key={sp.id} value={sp.id}>
-                {sp.name ?? sp.email}
+                {sp.id === currentUserId ? 'My leads' : sp.name ?? sp.email}
               </option>
             ))}
           </select>

@@ -6,6 +6,7 @@ import { createClient } from '@/lib/supabase/server'
 import type { LeadFormValues } from '@/lib/validations'
 import type { LeadStage, Profile } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
+import { checkLeadEdit } from '@/lib/server/lead-guard'
 
 // ---------------------------------------------------------------------------
 // Internal helper – get authenticated user + profile
@@ -78,6 +79,9 @@ export async function updateLead(
   const { supabase, user: _user, profile } = await requireUser()
   if (!profile) return { error: 'Unauthorized' }
 
+  const allowed = await checkLeadEdit(id)
+  if (!allowed.ok) return { error: allowed.error }
+
   const { error } = await supabase
     .from('leads')
     .update({
@@ -89,7 +93,8 @@ export async function updateLead(
       state: data.state || null,
       stage: data.stage,
       source: data.source || null,
-      assigned_to: data.assigned_to || null,
+      // A salesperson edits their lead but does not hand it to someone else.
+      assigned_to: profile.role === 'salesperson' ? allowed.assignedTo : data.assigned_to || null,
       interested_categories: data.interested_categories ?? [],
       estimated_value: data.estimated_value ?? null,
       demographic: data.demographic ?? {},
@@ -114,11 +119,9 @@ export async function setLeadStage(
   const { supabase, user, profile } = await requireUser()
   if (!profile) return { error: 'Unauthorized' }
 
-  const { data: existing } = await supabase
-    .from('leads')
-    .select('stage')
-    .eq('id', id)
-    .single()
+  const allowed = await checkLeadEdit(id)
+  if (!allowed.ok) return { error: allowed.error }
+  const existing = { stage: allowed.stage }
 
   const { error } = await supabase
     .from('leads')
@@ -150,6 +153,9 @@ export async function addNoteToLead(
   if (!profile) return { error: 'Unauthorized' }
 
   if (!note.trim()) return { error: 'Note cannot be empty' }
+
+  const allowed = await checkLeadEdit(leadId)
+  if (!allowed.ok) return { error: allowed.error }
 
   const { error } = await supabase.from('lead_activities').insert({
     lead_id: leadId,

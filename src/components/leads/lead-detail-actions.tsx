@@ -17,12 +17,15 @@ interface LeadDetailActionsProps {
   lead: Lead
   salespeople: Profile[]
   userRole: Role
+  /** false = this person may look at the lead but not change it. */
+  canEdit: boolean
 }
 
 export function LeadDetailActions({
   lead,
   salespeople,
   userRole,
+  canEdit,
 }: LeadDetailActionsProps) {
   const router = useRouter()
   const [editOpen, setEditOpen] = useState(false)
@@ -112,6 +115,9 @@ export function LeadDetailActions({
       {label}
     </button>
   )
+
+  // Nothing here is for someone who can only view the lead.
+  if (!canEdit) return null
 
   return (
     <>

@@ -10,6 +10,7 @@ import type {
   StageCount,
 } from '@/lib/types/database'
 import { getCurrentUserProfile, getTeamMemberIds } from '@/lib/server/context'
+import { checkLeadEdit } from '@/lib/server/lead-guard'
 
 
 async function getScopedUserIds(
@@ -49,16 +50,13 @@ export async function getLeads(filters: {
     const from = (page - 1) * pageSize
     const to = from + pageSize - 1
 
-    const scopedIds = await getScopedUserIds(supabase, profile)
-    const isAll = scopedIds.length === 0
-
+    // Everyone on the staff sees every lead.
     let query = supabase
       .from('leads')
       .select('*, assignee:profiles!leads_assigned_to_fkey(*)', { count: 'exact' })
       .order('created_at', { ascending: false })
       .range(from, to)
 
-    if (!isAll) query = query.in('assigned_to', scopedIds)
     if (filters.stage) query = query.eq('stage', filters.stage)
     if (filters.assignedTo) query = query.eq('assigned_to', filters.assignedTo)
     if (filters.search) {
@@ -99,12 +97,7 @@ export async function getLeadById(id: string): Promise<{
 
     if (leadErr) return { data: null, error: leadErr.message }
 
-    // Role-based access check
-    const scopedIds = await getScopedUserIds(supabase, profile)
-    const isAll = scopedIds.length === 0
-    if (!isAll && lead.assigned_to && !scopedIds.includes(lead.assigned_to)) {
-      return { data: null, error: 'Access denied' }
-    }
+    // Everyone on the staff may see every lead; changing one is checked separately.
 
     const { data: activities, error: actErr } = await supabase
       .from('lead_activities')
@@ -219,11 +212,8 @@ export async function updateLead(
 
     if (fetchErr) return { data: null, error: fetchErr.message }
 
-    const scopedIds = await getScopedUserIds(supabase, profile)
-    const isAll = scopedIds.length === 0
-    if (!isAll && existing.assigned_to && !scopedIds.includes(existing.assigned_to)) {
-      return { data: null, error: 'Access denied' }
-    }
+    const allowed = await checkLeadEdit(id)
+    if (!allowed.ok) return { data: null, error: allowed.error }
 
     const { data: updated, error: updateErr } = await supabase
       .from('leads')
@@ -269,11 +259,8 @@ export async function updateLeadStage(
 
     if (fetchErr) return { data: null, error: fetchErr.message }
 
-    const scopedIds = await getScopedUserIds(supabase, profile)
-    const isAll = scopedIds.length === 0
-    if (!isAll && existing.assigned_to && !scopedIds.includes(existing.assigned_to)) {
-      return { data: null, error: 'Access denied' }
-    }
+    const allowed = await checkLeadEdit(id)
+    if (!allowed.ok) return { data: null, error: allowed.error }
 
     const { data: updated, error: updateErr } = await supabase
       .from('leads')
@@ -349,6 +336,9 @@ export async function addLeadActivity(
   try {
     const { supabase, user, profile } = await getCurrentUserProfile()
     if (!user || !profile) return { error: 'Not authenticated' }
+
+    const allowed = await checkLeadEdit(leadId)
+    if (!allowed.ok) return { error: allowed.error }
 
     const { error } = await supabase.from('lead_activities').insert({
       lead_id: leadId,

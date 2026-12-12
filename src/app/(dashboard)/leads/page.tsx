@@ -3,6 +3,7 @@ import { createClient } from '@/lib/supabase/server'
 import { LeadsShell } from '@/components/leads/leads-shell'
 import type { LeadWithAssignee, Profile, Role } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser, getTeamMemberIds } from '@/lib/server/context'
+import { getStaffDirectory } from '@/lib/server/staff-directory'
 
 interface LeadsPageProps {
   searchParams: Promise<{
@@ -33,25 +34,15 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
   const profile = profileData as Profile | null
   if (!profile) redirect('/login')
 
-  // ── Scope IDs ─────────────────────────────────────────────────────────────
-  let scopeIds: string[] = []
-  if (profile.role === 'salesperson') {
-    scopeIds = [user.id]
-  } else if (profile.role === 'manager') {
-    scopeIds = [user.id, ...(await getTeamMemberIds(user.id))]
-  }
-  // admin: empty scopeIds = no filter = all leads
+  // Everyone on the staff sees every lead. Who may change one is decided on
+  // the lead itself (lib/lead-access.ts).
 
-  // ── Fetch salespeople for filter + form ───────────────────────────────────
-  let salespeopleQuery = supabase
-    .from('profiles')
-    .select('*')
-    .in('role', ['salesperson', 'manager'])
-    .order('name')
-
-  if (profile.role === 'manager') {
-    salespeopleQuery = salespeopleQuery.in('id', scopeIds)
-  }
+  // ── Salespeople: everyone for the filter, the manager's own team for the form
+  // (an admin can hold leads too, so the filter lists the whole staff)
+  const filterPeople = await getStaffDirectory(supabase)
+  const salesStaff = filterPeople.filter(p => p.role === 'salesperson' || p.role === 'manager')
+  const teamIds =
+    profile.role === 'manager' ? [user.id, ...(await getTeamMemberIds(user.id))] : null
 
 
   // ── Fetch leads ───────────────────────────────────────────────────────────
@@ -59,11 +50,6 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
     .from('leads')
     .select('*, assignee:profiles!leads_assigned_to_fkey(*)')
     .order('created_at', { ascending: false })
-
-  // Role-based scoping
-  if (scopeIds.length > 0) {
-    leadsQuery = leadsQuery.in('assigned_to', scopeIds)
-  }
 
   // Filters
   if (stageFilter) {
@@ -74,25 +60,25 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
       `name.ilike.%${searchQuery}%,phone.ilike.%${searchQuery}%`,
     )
   }
-  if (assigneeFilter && profile.role !== 'salesperson') {
+  if (assigneeFilter) {
     leadsQuery = leadsQuery.eq('assigned_to', assigneeFilter)
   }
 
 
-  // ── Compute stats (from unfiltered scope) ─────────────────────────────────
-  let statsQuery = supabase.from('leads').select('stage, updated_at')
-  if (scopeIds.length > 0) {
-    statsQuery = statsQuery.in('assigned_to', scopeIds)
-  }
+  // ── Compute stats (all leads) ─────────────────────────────────
+  const statsQuery = supabase.from('leads').select('stage, updated_at')
 
-  // The three reads are independent — run them together.
-  const [{ data: salespeople }, { data: leadsData }, { data: allLeads }] = await Promise.all([
-    salespeopleQuery,
-    leadsQuery,
-    statsQuery,
-  ])
-  const typedSalespeople = (salespeople ?? []) as Profile[]
-  const leads = (leadsData ?? []) as unknown as LeadWithAssignee[]
+  // The two reads are independent — run them together.
+  const [{ data: leadsData }, { data: allLeads }] = await Promise.all([leadsQuery, statsQuery])
+  const typedSalespeople = teamIds ? salesStaff.filter(p => teamIds.includes(p.id)) : salesStaff
+  // A salesperson cannot read a colleague's profile, so the joined assignee
+  // comes back empty for other people's leads: fill the name in from the directory.
+  const staffById = new Map(filterPeople.map(p => [p.id, p]))
+  const leads = ((leadsData ?? []) as unknown as LeadWithAssignee[]).map(lead =>
+    lead.assignee || !lead.assigned_to
+      ? lead
+      : { ...lead, assignee: staffById.get(lead.assigned_to) ?? null },
+  ) as LeadWithAssignee[]
   const allLeadsData = (allLeads ?? []) as Array<{
     stage: string
     updated_at: string
@@ -123,6 +109,8 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
       <LeadsShell
         leads={leads}
         salespeople={typedSalespeople}
+        filterPeople={filterPeople}
+        currentUserId={user.id}
         stats={stats}
         currentView={view}
         currentStage={stageFilter}

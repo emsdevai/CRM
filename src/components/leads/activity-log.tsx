@@ -71,12 +71,15 @@ interface ActivityLogProps {
   activities: LeadActivity[]
   profiles: Profile[]
   leadId: string
+  /** false = the timeline is shown, the note box is not. */
+  canAddNote?: boolean
 }
 
 export function ActivityLog({
   activities,
   profiles,
   leadId,
+  canAddNote = true,
 }: ActivityLogProps) {
   const [note, setNote] = useState('')
   const [isPending, startTransition] = useTransition()
@@ -105,7 +108,7 @@ export function ActivityLog({
   return (
     <div className="space-y-4">
       {/* ── Add Note ──────────────────────────────────────────────────────── */}
-      <div className="bg-white rounded-xl border border-zinc-200 p-4">
+      {canAddNote && <div className="bg-white rounded-xl border border-zinc-200 p-4">
         <p className="text-sm font-semibold text-zinc-800 mb-3">Add Note</p>
         <textarea
           value={note}
@@ -145,7 +148,7 @@ export function ActivityLog({
             Add Note
           </button>
         </div>
-      </div>
+      </div>}
 
       {/* ── Timeline ──────────────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-zinc-200 divide-y divide-zinc-100">
