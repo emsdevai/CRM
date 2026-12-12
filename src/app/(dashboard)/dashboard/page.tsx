@@ -1,19 +1,6 @@
 import Link from 'next/link'
 import { SafeImage as Image } from '@/components/shared/safe-image'
-import {
-  TrendingUp,
-  Target,
-  BarChart3,
-  ArrowUpRight,
-  ArrowRight,
-  Package,
-  Plus,
-  ScanLine,
-} from 'lucide-react'
-import { StatCard } from '@/components/shared/stat-card'
-import { SalesChart } from '@/components/analytics/sales-chart'
-import { CategoryPie } from '@/components/analytics/category-pie'
-import { StageBadge, PaymentBadge } from '@/components/shared/status-badge'
+import { TrendingUp, Target, BarChart3, ArrowUpRight, ArrowRight, Package, Plus, ScanLine, UserPlus } from 'lucide-react'
 import {
   getDashboardKPIs,
   getRecentLeads,
@@ -26,9 +13,17 @@ import {
 import { getPendingApprovalsCount } from '@/lib/actions/analytics'
 import { getDeliverySummary } from '@/lib/actions/deliveries'
 import { DeliveriesWidget } from '@/components/deliveries/deliveries-widget'
-import { formatCurrency, formatDate, formatRelativeTime, getInitials } from '@/lib/utils'
-import type { Lead, Invoice, Profile, Product } from '@/lib/types/database'
-import { BUSINESS_TIME_ZONE } from '@/lib/utils/dates'
+import { AskBar } from '@/components/dashboard/ask-bar'
+import { Spotlight } from '@/components/dashboard/spotlight'
+import { KpiTile } from '@/components/dashboard/kpi-tile'
+import { MonthRing } from '@/components/dashboard/month-ring'
+import { Pipeline } from '@/components/dashboard/pipeline'
+import { RevenuePanel } from '@/components/dashboard/revenue-panel'
+import { CategoryDonut } from '@/components/dashboard/category-donut'
+import { ActivityTabs } from '@/components/dashboard/activity-tabs'
+import { formatCurrency } from '@/lib/utils'
+import type { Product } from '@/lib/types/database'
+import { BUSINESS_TIME_ZONE, addDays, todayIST } from '@/lib/utils/dates'
 
 // ---------------------------------------------------------------------------
 // Category fill colours matching FURNITURE_CATEGORIES
@@ -61,236 +56,72 @@ function getGreeting(name: string | null): string {
 }
 
 // ---------------------------------------------------------------------------
-// Recent Leads Table
+// Best sellers: a ranked board, each bar as long as its share of the top seller
 // ---------------------------------------------------------------------------
-function RecentLeadsTable({
-  leads,
-}: {
-  leads: (Lead & { assignee: Profile | null })[]
-}) {
-  return (
-    <div className="bg-white rounded-xl border border-zinc-200 flex flex-col">
-      <div className="flex items-center justify-between px-5 pt-5 pb-3">
-        <h3 className="text-sm font-semibold text-zinc-900">Recent Leads</h3>
-        <Link
-          href="/leads"
-          className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
-        >
-          View All <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
-      </div>
-      <div className="overflow-x-auto flex-1">
-        <table className="phone-cards w-full text-sm">
-          <thead>
-            <tr className="border-b border-zinc-100">
-              <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400">Name</th>
-              <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400 hidden sm:table-cell">Source</th>
-              <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400">Stage</th>
-              <th className="text-right px-5 py-2 text-xs font-medium text-zinc-400 hidden md:table-cell">
-                Added
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-50">
-            {leads.slice(0, 8).map((lead) => (
-              <tr key={lead.id} className="hover:bg-zinc-50/50 transition-colors">
-                <td className="px-5 py-2.5">
-                  <div>
-                    <Link
-                      href={`/leads/${lead.id}`}
-                      className="text-sm font-medium text-zinc-900 hover:text-blue-600 transition-colors"
-                    >
-                      {lead.name}
-                    </Link>
-                    <p className="text-xs text-zinc-400">{lead.phone}</p>
-                  </div>
-                </td>
-                <td className="px-5 py-2.5 hidden sm:table-cell">
-                  <span className="text-xs text-zinc-500">{lead.source ?? '—'}</span>
-                </td>
-                <td className="px-5 py-2.5">
-                  <StageBadge stage={lead.stage} />
-                </td>
-                <td className="px-5 py-2.5 text-right hidden md:table-cell">
-                  <span className="whitespace-nowrap text-xs text-zinc-400">
-                    {formatRelativeTime(lead.created_at)}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {leads.length === 0 && (
-          <p className="px-5 py-8 text-center text-sm text-zinc-400">No leads yet</p>
-        )}
-      </div>
-    </div>
-  )
-}
+function BestSellers({ products }: { products: Product[] }) {
+  const top = Math.max(...products.map((p) => p.sold_count ?? 0), 1)
 
-// ---------------------------------------------------------------------------
-// Recent Invoices Table
-// ---------------------------------------------------------------------------
-function RecentInvoicesTable({
-  invoices,
-}: {
-  invoices: (Invoice & { customer: { name: string; phone: string | null } | null })[]
-}) {
   return (
-    <div className="bg-white rounded-xl border border-zinc-200 flex flex-col">
-      <div className="flex items-center justify-between px-5 pt-5 pb-3">
-        <h3 className="text-sm font-semibold text-zinc-900">Recent Invoices</h3>
-        <Link
-          href="/invoices"
-          className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
-        >
-          View All <ArrowRight className="w-3.5 h-3.5" />
+    <section className="reveal rounded-3xl border border-zinc-200 bg-white p-5 sm:p-6" aria-labelledby="best-sellers-title">
+      <div className="flex items-center justify-between gap-3">
+        <h2 id="best-sellers-title" className="text-base font-semibold tracking-tight text-zinc-900">
+          Best sellers
+        </h2>
+        <Link href="/inventory" className="group flex items-center gap-1 text-sm font-medium text-blue-700 hover:text-blue-800">
+          Inventory
+          <ArrowRight className="h-3.5 w-3.5 transition-transform group-hover:translate-x-0.5" aria-hidden="true" />
         </Link>
       </div>
-      <div className="overflow-x-auto flex-1">
-        <table className="phone-cards w-full text-sm">
-          <thead>
-            <tr className="border-b border-zinc-100">
-              <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400">Invoice</th>
-              <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400 hidden sm:table-cell">
-                Customer
-              </th>
-              <th className="text-right px-5 py-2 text-xs font-medium text-zinc-400">Amount</th>
-              <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400">Status</th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-50">
-            {invoices.slice(0, 8).map((inv) => (
-              <tr key={inv.id} className="hover:bg-zinc-50/50 transition-colors">
-                <td className="px-5 py-2.5">
-                  <Link
-                    href={`/invoices/${inv.id}`}
-                    className="text-sm font-medium text-zinc-900 hover:text-blue-600 transition-colors"
-                  >
-                    {inv.invoice_no}
-                  </Link>
-                  <p className="text-xs text-zinc-400">{formatDate(inv.invoice_date)}</p>
-                </td>
-                <td className="px-5 py-2.5 hidden sm:table-cell">
-                  <span className="text-sm text-zinc-600">{inv.customer?.name ?? '—'}</span>
-                </td>
-                <td className="px-5 py-2.5 text-right">
-                  <span className="text-sm font-semibold text-zinc-900 tabular-nums">
-                    {formatCurrency(inv.grand_total ?? 0)}
-                  </span>
-                </td>
-                <td className="px-5 py-2.5">
-                  <PaymentBadge status={inv.payment_status} />
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {invoices.length === 0 && (
-          <p className="px-5 py-8 text-center text-sm text-zinc-400">No invoices yet</p>
-        )}
-      </div>
-    </div>
-  )
-}
 
-// ---------------------------------------------------------------------------
-// Best Sellers Table
-// ---------------------------------------------------------------------------
-function BestSellersTable({ products }: { products: Product[] }) {
-  return (
-    <div className="bg-white rounded-xl border border-zinc-200">
-      <div className="flex items-center justify-between px-5 pt-5 pb-3">
-        <h3 className="text-sm font-semibold text-zinc-900">Best Sellers</h3>
-        <Link
-          href="/inventory"
-          className="flex items-center gap-1 text-xs text-blue-600 hover:text-blue-700 font-medium"
-        >
-          View Inventory <ArrowRight className="w-3.5 h-3.5" />
-        </Link>
-      </div>
-      <div className="overflow-x-auto">
-        <table className="phone-cards w-full text-sm">
-          <thead>
-            <tr className="border-b border-zinc-100">
-              <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400">#</th>
-              <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400">Product</th>
-              <th className="text-left px-5 py-2 text-xs font-medium text-zinc-400 hidden sm:table-cell">
-                Category
-              </th>
-              <th className="text-right px-5 py-2 text-xs font-medium text-zinc-400">Price</th>
-              <th className="text-right px-5 py-2 text-xs font-medium text-zinc-400">Units Sold</th>
-              <th className="text-right px-5 py-2 text-xs font-medium text-zinc-400 hidden md:table-cell">
-                Stock
-              </th>
-            </tr>
-          </thead>
-          <tbody className="divide-y divide-zinc-50">
-            {products.map((product, idx) => (
-              <tr key={product.id} className="hover:bg-zinc-50/50 transition-colors">
-                <td className="px-5 py-3">
-                  <span className="text-xs font-bold text-zinc-400 tabular-nums">
-                    {String(idx + 1).padStart(2, '0')}
-                  </span>
-                </td>
-                <td className="px-5 py-3">
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-lg overflow-hidden bg-zinc-100 flex-shrink-0 flex items-center justify-center border border-zinc-100">
-                      {product.image_url ? (
-                        <Image
-                          src={product.image_url}
-                          alt={product.name}
-                          width={36}
-                          height={36}
-                          className="w-full h-full object-cover"
-                        />
-                      ) : (
-                        <Package className="w-4 h-4 text-zinc-300" />
-                      )}
-                    </div>
-                    <div>
-                      <p className="text-sm font-medium text-zinc-900 leading-tight">
-                        {product.name}
-                      </p>
-                      <p className="text-xs text-zinc-400">{product.sku}</p>
-                    </div>
+      {products.length === 0 ? (
+        <p className="py-10 text-center text-sm text-zinc-400">No products yet</p>
+      ) : (
+        <ol className="mt-4 grid gap-x-8 gap-y-1 lg:grid-cols-2">
+          {products.map((product, index) => {
+            const sold = product.sold_count ?? 0
+            const low = product.stock <= product.reorder_level
+            return (
+              <li
+                key={product.id}
+                className="group flex items-center gap-3 rounded-2xl px-2 py-2.5 transition-colors hover:bg-zinc-50"
+              >
+                <span className="w-6 flex-none text-center font-display text-lg font-semibold tabular-nums text-zinc-300 transition-colors group-hover:text-blue-700">
+                  {index + 1}
+                </span>
+                <div className="flex h-12 w-12 flex-none items-center justify-center overflow-hidden rounded-xl border border-zinc-100 bg-zinc-100 transition-transform duration-300 group-hover:scale-110 group-hover:-rotate-3">
+                  {product.image_url ? (
+                    <Image src={product.image_url} alt="" width={48} height={48} className="h-full w-full object-cover" />
+                  ) : (
+                    <Package className="h-5 w-5 text-zinc-300" aria-hidden="true" />
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="flex items-baseline justify-between gap-3">
+                    <p className="truncate text-sm font-medium text-zinc-900">{product.name}</p>
+                    <p className="flex-none text-sm tabular-nums text-zinc-500">
+                      <span className="font-display font-semibold text-zinc-900">{sold}</span> sold
+                    </p>
                   </div>
-                </td>
-                <td className="px-5 py-3 hidden sm:table-cell">
-                  <span className="text-sm text-zinc-500">{product.category ?? '—'}</span>
-                </td>
-                <td className="px-5 py-3 text-right">
-                  <span className="text-sm font-semibold text-zinc-900 tabular-nums">
+                  <div className="mt-1.5 h-1.5 overflow-hidden rounded-full bg-zinc-100">
+                    <div
+                      className="grow-x h-full rounded-full bg-gradient-to-r from-gold-300 to-blue-600"
+                      style={{ width: sold > 0 ? `${Math.max(4, (sold / top) * 100)}%` : 0, '--d': `${0.1 + index * 0.08}s` } as React.CSSProperties}
+                    />
+                  </div>
+                  <p className="mt-1.5 truncate text-xs text-zinc-500">
                     {formatCurrency(product.price)}
-                  </span>
-                </td>
-                <td className="px-5 py-3 text-right">
-                  <span className="text-sm font-bold text-blue-600 tabular-nums">
-                    {product.sold_count}
-                  </span>
-                </td>
-                <td className="px-5 py-3 text-right hidden md:table-cell">
-                  <span
-                    className={
-                      product.stock <= 0
-                        ? 'text-red-600 font-medium text-sm tabular-nums'
-                        : product.stock <= product.reorder_level
-                          ? 'text-amber-600 font-medium text-sm tabular-nums'
-                          : 'text-zinc-600 text-sm tabular-nums'
-                    }
-                  >
-                    {product.stock}
-                  </span>
-                </td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-        {products.length === 0 && (
-          <p className="px-5 py-8 text-center text-sm text-zinc-400">No products yet</p>
-        )}
-      </div>
-    </div>
+                    {product.category ? `, ${product.category}` : ''}
+                    <span className={product.stock <= 0 ? 'text-red-600' : low ? 'text-amber-600' : undefined}>
+                      {product.stock <= 0 ? ', out of stock' : `, ${product.stock} in stock`}
+                    </span>
+                  </p>
+                </div>
+              </li>
+            )
+          })}
+        </ol>
+      )}
+    </section>
   )
 }
 
@@ -330,21 +161,20 @@ export default async function DashboardPage() {
   const bestSellers = bestSellersResult.data
   const pendingCount = pendingApprovalsResult.data
 
-  // Format KPIs
-  const totalRevenueFormatted = formatCurrency(kpis?.total_revenue ?? 0)
-  const avgDealSizeFormatted = formatCurrency(kpis?.avg_deal_size ?? 0)
-
-  // Prepare chart data
-  const salesChartData = salesTrend.map((d) => ({
-    date: d.date,
-    revenue: d.revenue,
-  }))
-
   const pieData = categoryRevenue.map((c, index) => ({
     category: c.category,
     revenue: c.revenue,
     fill: CATEGORY_COLORS[c.category] ?? CATEGORY_PALETTE[index % CATEGORY_PALETTE.length],
   }))
+
+  // The last 30 days of collected revenue, a figure for every day, for the small line on the revenue tile.
+  const today = todayIST()
+  const revenueByDay = new Map(salesTrend.map((d) => [d.date, d.revenue]))
+  const daily = Array.from({ length: 30 }, (_, index) => revenueByDay.get(addDays(today, index - 29)) ?? 0)
+  // Each point is the week up to that day: single days are too jumpy to read as a trend.
+  const revenueSpark = daily.map((_, index) => daily.slice(Math.max(0, index - 6), index + 1).reduce((sum, v) => sum + v, 0))
+
+  const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', timeZone: BUSINESS_TIME_ZONE }).format(new Date())
 
   // Date string
   const todayStr = new Intl.DateTimeFormat('en-IN', {
@@ -383,94 +213,161 @@ export default async function DashboardPage() {
   }
 
   return (
-    <div className="space-y-5">
-      {/* Opening panel: who, when, and what needs attention */}
-      <section className="walnut settle-in overflow-hidden rounded-3xl px-5 py-6 shadow-[var(--shadow-float)] sm:px-8 sm:py-8">
-        <p className="text-sm font-medium text-orange-50/60">{todayStr}</p>
-        <h1 className="mt-1.5 text-3xl font-semibold leading-[1.05] tracking-tight text-white sm:text-[2.75rem]">
-          {getGreeting(profile?.name ?? null)}
-        </h1>
-        <p className="mt-4 max-w-2xl text-base leading-relaxed text-orange-50/75 sm:text-lg">
-          {briefing.map((item, index) => (
-            <span key={item.href + index}>
-              {index > 0 && (index === briefing.length - 1 ? ' and ' : ', ')}
-              <Link
-                href={item.href}
-                className={
-                  item.urgent
-                    ? 'font-semibold text-red-300 underline decoration-red-300/50 underline-offset-4 hover:decoration-red-300'
-                    : 'font-semibold text-gold-200 underline decoration-gold-300/40 underline-offset-4 hover:decoration-gold-200'
-                }
-              >
-                {index === 0 ? item.text.charAt(0).toUpperCase() + item.text.slice(1) : item.text}
-              </Link>
-            </span>
-          ))}
-          .
-        </p>
-        <div className="mt-6 flex flex-wrap items-center gap-2.5">
-          <Link
-            href="/quotations/new"
-            className="btn-brass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#2c160b]"
-          >
-            <Plus className="h-4 w-4" aria-hidden="true" />
-            New quotation
-          </Link>
-          <Link
-            href="/scan"
-            className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/[0.08] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-white/[0.16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-200"
-          >
-            <ScanLine className="h-4 w-4" aria-hidden="true" />
-            Scan a product
-          </Link>
-        </div>
-      </section>
+    <div className="space-y-4 sm:space-y-5">
+      {/* Opening row: who, when, what needs attention, and the month so far */}
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 xl:grid-cols-3">
+        <Spotlight
+          color="rgb(240 217 140 / 0.16)"
+          size="30rem"
+          className="walnut settle-in overflow-hidden rounded-3xl px-5 py-6 shadow-[var(--shadow-float)] sm:px-8 sm:py-8 xl:col-span-2"
+        >
+          <div className="aurora-a" aria-hidden="true" />
+          <div className="aurora-b" aria-hidden="true" />
 
-      {/* KPI row */}
-      <div className="settle-in-2 grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <StatCard
-          title="Total Revenue"
-          value={totalRevenueFormatted}
+          <div className="relative z-10">
+            <p className="text-sm font-medium text-orange-50/60">{todayStr}</p>
+            <h1 className="mt-1.5 text-3xl font-semibold leading-[1.05] tracking-tight text-white sm:text-[2.75rem]">
+              {getGreeting(profile?.name ?? null)}
+            </h1>
+            <p className="mt-4 max-w-2xl text-base leading-relaxed text-orange-50/75 sm:text-lg">
+              {briefing.map((item, index) => (
+                <span key={item.href + index}>
+                  {index > 0 && (index === briefing.length - 1 ? ' and ' : ', ')}
+                  <Link
+                    href={item.href}
+                    className={
+                      item.urgent
+                        ? 'font-semibold text-red-300 underline decoration-red-300/50 underline-offset-4 hover:decoration-red-300'
+                        : 'font-semibold text-gold-200 underline decoration-gold-300/40 underline-offset-4 hover:decoration-gold-200'
+                    }
+                  >
+                    {index === 0 ? item.text.charAt(0).toUpperCase() + item.text.slice(1) : item.text}
+                  </Link>
+                </span>
+              ))}
+              .
+            </p>
+
+            {/* Ask or tell the assistant, straight from here */}
+            <div className="mt-6 max-w-2xl">
+              <AskBar />
+            </div>
+
+            <div className="mt-4 flex flex-wrap items-center gap-2.5">
+              <Link
+                href="/quotations/new"
+                className="btn-brass inline-flex items-center gap-2 rounded-full px-4 py-2.5 text-sm font-semibold transition-transform hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-200 focus-visible:ring-offset-2 focus-visible:ring-offset-[#2c160b]"
+              >
+                <Plus className="h-4 w-4" aria-hidden="true" />
+                New quotation
+              </Link>
+              <Link
+                href="/leads"
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/[0.08] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:-translate-y-0.5 hover:bg-white/[0.16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-200"
+              >
+                <UserPlus className="h-4 w-4" aria-hidden="true" />
+                Leads
+              </Link>
+              <Link
+                href="/scan"
+                className="inline-flex items-center gap-2 rounded-full border border-white/20 bg-white/[0.08] px-4 py-2.5 text-sm font-semibold text-white transition-all hover:-translate-y-0.5 hover:bg-white/[0.16] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold-200"
+              >
+                <ScanLine className="h-4 w-4" aria-hidden="true" />
+                Scan a product
+              </Link>
+            </div>
+          </div>
+        </Spotlight>
+
+        <MonthRing
+          monthName={monthName}
+          revenue={kpis?.month_revenue ?? 0}
+          lastMonth={kpis?.last_month_revenue ?? 0}
+          // A person's own target only measures a person's own sales.
+          annualTarget={profile?.role === 'salesperson' ? (profile.annual_target ?? null) : null}
+        />
+      </div>
+
+      {/* Headline figures: each counts up and opens its page */}
+      <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">
+        <KpiTile
+          title="Total revenue"
+          value={kpis?.total_revenue ?? 0}
+          format="currency"
           change={kpis?.revenue_change_pct}
           icon={TrendingUp}
+          href="/invoices"
+          spark={revenueSpark}
+          delay={0.12}
         />
-        <StatCard
-          title="Active Leads"
-          value={String(kpis?.active_leads ?? 0)}
+        <KpiTile
+          title="Active leads"
+          value={kpis?.active_leads ?? 0}
+          format="number"
           change={kpis?.leads_change_pct}
           icon={Target}
+          href="/leads"
+          delay={0.18}
         />
-        <StatCard
-          title="Avg Deal Size"
-          value={avgDealSizeFormatted}
+        <KpiTile
+          title="Average deal"
+          value={kpis?.avg_deal_size ?? 0}
+          format="currency"
+          note="per invoice"
           icon={BarChart3}
+          href="/invoices"
+          delay={0.24}
         />
-        <StatCard
-          title="Conversion Rate"
-          value={`${kpis?.conversion_rate ?? 0}%`}
+        <KpiTile
+          title="Conversion rate"
+          value={kpis?.conversion_rate ?? 0}
+          format="percent"
+          note="of all leads won"
           icon={ArrowUpRight}
+          href="/analytics"
+          delay={0.3}
         />
       </div>
 
-      {/* Deliveries — what is due and what is late */}
-      {deliverySummary && <DeliveriesWidget summary={deliverySummary} />}
-
-      {/* Charts row */}
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+      {/* Money in, and what it came from */}
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-3">
         <div className="lg:col-span-2">
-          <SalesChart data={salesChartData} title="Sales Trend — Last 30 Days" />
+          <RevenuePanel data={salesTrend} today={today} />
         </div>
-        <CategoryPie data={pieData} />
+        <CategoryDonut data={pieData} />
       </div>
 
-      {/* Recent tables row */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
-        <RecentLeadsTable leads={recentLeads} />
-        <RecentInvoicesTable invoices={recentInvoices} />
+      {/* Where the leads stand, and what just came in */}
+      <div className="grid grid-cols-1 gap-4 sm:gap-5 lg:grid-cols-2">
+        <Pipeline stages={kpis?.pipeline ?? []} />
+        <ActivityTabs
+          leads={recentLeads.slice(0, 6).map((lead) => ({
+            id: lead.id,
+            name: lead.name,
+            phone: lead.phone,
+            source: lead.source,
+            stage: lead.stage,
+            created_at: lead.created_at,
+          }))}
+          invoices={recentInvoices.slice(0, 6).map((invoice) => ({
+            id: invoice.id,
+            invoice_no: invoice.invoice_no,
+            invoice_date: invoice.invoice_date,
+            customer: invoice.customer?.name ?? null,
+            grand_total: invoice.grand_total ?? 0,
+            payment_status: invoice.payment_status,
+          }))}
+        />
       </div>
 
-      {/* Best sellers */}
-      <BestSellersTable products={bestSellers} />
+      {/* Deliveries: what is due and what is late */}
+      {deliverySummary && (
+        <div className="reveal">
+          <DeliveriesWidget summary={deliverySummary} />
+        </div>
+      )}
+
+      <BestSellers products={bestSellers} />
     </div>
   )
 }

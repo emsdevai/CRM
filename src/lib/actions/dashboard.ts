@@ -10,6 +10,7 @@ import type {
   CategoryRevenue,
 } from '@/lib/types/database'
 import { getCurrentUserProfile, getTeamMemberIds } from '@/lib/server/context'
+import { LEAD_STAGES } from '@/lib/constants'
 
 
 // ---------------------------------------------------------------------------
@@ -102,7 +103,7 @@ export async function getDashboardKPIs(): Promise<{
     // ---- Leads ----
     let leadsQuery = supabase
       .from('leads')
-      .select('id, stage, created_at, assigned_to', { count: 'exact' })
+      .select('id, stage, created_at, assigned_to, estimated_value', { count: 'exact' })
 
     if (!isAll) leadsQuery = leadsQuery.in('assigned_to', scopedIds)
 
@@ -114,7 +115,17 @@ export async function getDashboardKPIs(): Promise<{
       stage: string
       created_at: string
       assigned_to: string | null
+      estimated_value: number | null
     }>
+
+    const pipeline = LEAD_STAGES.map((stage) => {
+      const inStage = allLeads.filter((l) => l.stage === stage)
+      return {
+        stage: stage as string,
+        count: inStage.length,
+        value: Math.round(inStage.reduce((sum, l) => sum + (Number(l.estimated_value) || 0), 0)),
+      }
+    })
 
     const activeStages = ['New', 'Contacted', 'Qualified', 'Quotation Sent', 'Negotiation']
     const activeLeads = allLeads.filter((l) => activeStages.includes(l.stage)).length
@@ -159,6 +170,9 @@ export async function getDashboardKPIs(): Promise<{
       active_leads: activeLeads,
       inventory_value: inventoryValue,
       conversion_rate: Math.round(conversionRate * 10) / 10,
+      month_revenue: Math.round(thisMonthRevenue),
+      last_month_revenue: Math.round(lastMonthRevenue),
+      pipeline,
     }
 
     return { data: kpis, error: null }

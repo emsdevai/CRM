@@ -297,7 +297,7 @@
    ============================================================ */
 @layer components {
   /* A card: a white slab that floats a little above the canvas. */
-  :where(.bg-white.border.rounded-xl, .bg-white.border.rounded-2xl, .bg-white.border.rounded-lg.shadow-sm) {
+  :where(.bg-white.border.rounded-xl, .bg-white.border.rounded-2xl, .bg-white.border.rounded-3xl, .bg-white.border.rounded-lg.shadow-sm) {
     border-color: rgb(96 58 28 / 0.12);
     box-shadow: var(--shadow-slab);
   }
@@ -427,11 +427,19 @@
   }
 }
 
-/* The one entrance in the app: the dashboard's opening panel settles in. */
+/* ============================================================
+   Motion
+   ------------------------------------------------------------
+   Everything here is decoration on top of content that is already there:
+   with reduced motion (or a browser without the feature) the page simply
+   shows, still.
+   ============================================================ */
+
+/* Blocks settle into place when a page opens; --d staggers them. */
 @keyframes settle-in {
   from {
     opacity: 0;
-    transform: translateY(10px) scale(0.985);
+    transform: translateY(14px) scale(0.985);
   }
   to {
     opacity: 1;
@@ -439,21 +447,226 @@
   }
 }
 .settle-in {
-  animation: settle-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: settle-in 0.7s var(--d, 0s) cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
 }
 .settle-in-2 {
-  animation: settle-in 0.6s 0.08s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: settle-in 0.7s 0.08s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+/* Every page eases in as it is opened from the menu. */
+@keyframes page-in {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+.page-in {
+  animation: page-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) backwards;
+}
+
+/* Blocks further down rise as they are scrolled to (browsers that can tie an
+   animation to scrolling; elsewhere they are simply there). */
+@keyframes rise {
+  from {
+    opacity: 0;
+    transform: translateY(28px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@supports (animation-timeline: view()) {
+  .reveal {
+    animation: rise linear both;
+    animation-timeline: view();
+    animation-range: entry 0% entry 45%;
+  }
+}
+
+/* Bars grow from the left; rings and lines draw themselves. */
+@keyframes grow-x {
+  from {
+    transform: scaleX(0);
+  }
+}
+.grow-x {
+  transform-origin: left center;
+  animation: grow-x 0.9s var(--d, 0s) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes grow-y {
+  from {
+    transform: scaleY(0);
+  }
+}
+.grow-y {
+  transform-origin: center bottom;
+  transform-box: fill-box;
+  animation: grow-y 0.8s var(--d, 0s) cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+@keyframes draw {
+  from {
+    stroke-dashoffset: var(--len, 1);
+  }
+}
+.draw {
+  animation: draw 1.4s var(--d, 0.15s) cubic-bezier(0.3, 0.7, 0.2, 1) both;
+}
+
+/* Slow drifting light inside a walnut panel. */
+@keyframes drift-a {
+  from {
+    transform: translate3d(-6%, -8%, 0) scale(1);
+  }
+  to {
+    transform: translate3d(10%, 12%, 0) scale(1.25);
+  }
+}
+@keyframes drift-b {
+  from {
+    transform: translate3d(8%, 10%, 0) scale(1.15);
+  }
+  to {
+    transform: translate3d(-10%, -6%, 0) scale(0.9);
+  }
+}
+.aurora-a,
+.aurora-b {
+  position: absolute;
+  z-index: -1;
+  border-radius: 9999px;
+  filter: blur(60px);
+  pointer-events: none;
+}
+.aurora-a {
+  right: -6%;
+  top: -40%;
+  height: 22rem;
+  width: 22rem;
+  background: rgb(224 191 92 / 0.38);
+  animation: drift-a 14s ease-in-out infinite alternate;
+}
+.aurora-b {
+  left: 8%;
+  bottom: -55%;
+  height: 20rem;
+  width: 26rem;
+  background: rgb(214 104 44 / 0.42);
+  animation: drift-b 18s ease-in-out infinite alternate;
+}
+
+/* A pool of light that follows the pointer (see components/dashboard/spotlight). */
+.spotlight {
+  position: relative;
+}
+.spotlight-glow {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 0.35s ease;
+  background: radial-gradient(
+    var(--spot-size, 26rem) circle at var(--sx, 50%) var(--sy, 0%),
+    var(--spot-color, rgb(224 191 92 / 0.2)),
+    transparent 62%
+  );
+}
+.spotlight:hover > .spotlight-glow {
+  opacity: 1;
+}
+
+/* A streak of light crosses a brass button when it is pointed at. */
+.btn-brass {
+  position: relative;
+  overflow: hidden;
+}
+.btn-brass::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  transform: translateX(-120%) skewX(-20deg);
+  background: linear-gradient(90deg, transparent, rgb(255 255 255 / 0.65), transparent);
+}
+.btn-brass:hover::after {
+  transform: translateX(120%) skewX(-20deg);
+  transition: transform 0.7s ease;
+}
+
+/* The Ask AI spark twinkles; the caret in the ask bar blinks. */
+@keyframes twinkle {
+  0%,
+  100% {
+    transform: scale(1) rotate(0deg);
+    opacity: 1;
+  }
+  50% {
+    transform: scale(1.25) rotate(18deg);
+    opacity: 0.75;
+  }
+}
+.twinkle {
+  animation: twinkle 2.4s ease-in-out infinite;
+}
+@keyframes blink {
+  50% {
+    opacity: 0;
+  }
+}
+.blink {
+  animation: blink 1s step-end infinite;
+}
+@keyframes halo {
+  0% {
+    box-shadow: 0 0 0 0 rgb(224 191 92 / 0.55), var(--shadow-float);
+  }
+  100% {
+    box-shadow: 0 0 0 14px rgb(224 191 92 / 0), var(--shadow-float);
+  }
+}
+.halo {
+  animation: halo 2.6s ease-out infinite;
+}
+@keyframes float-y {
+  from {
+    transform: translateY(0);
+  }
+  to {
+    transform: translateY(-6px);
+  }
+}
+.float-y {
+  animation: float-y 3.2s ease-in-out infinite alternate;
 }
 
 @media (prefers-reduced-motion: reduce) {
   .settle-in,
-  .settle-in-2 {
-    animation: none;
+  .settle-in-2,
+  .page-in,
+  .reveal,
+  .grow-x,
+  .grow-y,
+  .draw,
+  .aurora-a,
+  .aurora-b,
+  .twinkle,
+  .blink,
+  .halo,
+  .float-y {
+    animation: none !important;
   }
   .slab-lift,
   .slab-lift:hover {
     transition: none;
     transform: none;
+  }
+  .btn-brass::after {
+    display: none;
   }
 }
 

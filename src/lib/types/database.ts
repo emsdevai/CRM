@@ -345,6 +345,11 @@ export interface DashboardKPIs {
   active_leads: number
   inventory_value: number
   conversion_rate: number
+  /** Paid and part-paid invoices dated this month / last month. */
+  month_revenue?: number
+  last_month_revenue?: number
+  /** Leads in each stage, in pipeline order, with the value written on them. */
+  pipeline?: { stage: string; count: number; value: number }[]
 }
 
 export interface SalespersonPerformance {

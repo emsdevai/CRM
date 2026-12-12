@@ -20,7 +20,7 @@ export function DeliveriesWidget({ summary }: { summary: DeliverySummary }) {
   ]
 
   return (
-    <section className="bg-white rounded-xl border border-zinc-200" aria-labelledby="deliveries-widget-title">
+    <section className="overflow-hidden rounded-3xl border border-zinc-200 bg-white" aria-labelledby="deliveries-widget-title">
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 pt-5 pb-3">
         <div className="flex items-center gap-2">
           <Truck className="w-4 h-4 text-zinc-500" aria-hidden="true" />

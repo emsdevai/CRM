@@ -1,6 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { ASK_EVENT } from '@/components/dashboard/ask-bar'
 import { ArrowUp, Loader2, RotateCcw, Sparkles, Square, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MessageText } from '@/components/chat/message-text'
@@ -196,6 +197,18 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
     }
   }
 
+  // A question typed into the dashboard's ask box opens the panel and is sent.
+  useEffect(() => {
+    const onAsk = (event: Event) => {
+      const text = (event as CustomEvent<unknown>).detail
+      if (typeof text !== 'string' || !text.trim()) return
+      setOpen(true)
+      void send(text)
+    }
+    window.addEventListener(ASK_EVENT, onAsk)
+    return () => window.removeEventListener(ASK_EVENT, onAsk)
+  }, [send])
+
   const firstName = userName?.trim().split(/\s+/)[0]
   const lastMessage = messages[messages.length - 1]
   const waitingForFirstToken = busy && lastMessage?.role === 'assistant' && lastMessage.content === ''
@@ -212,13 +225,13 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
         aria-expanded={open}
         className={cn(
           'fixed bottom-5 right-5 z-40 flex items-center gap-2 rounded-full pl-3.5 pr-4 h-12',
-          'walnut text-white shadow-[var(--shadow-float)]',
-          'hover:brightness-125 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-gold-400',
+          'walnut halo text-white shadow-[var(--shadow-float)]',
+          'hover:brightness-125 hover:-translate-y-0.5 transition-all focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-gold-400',
           'print:hidden',
           open && 'pointer-events-none scale-90 opacity-0',
         )}
       >
-        <Sparkles className="w-4 h-4 text-gold-300" aria-hidden="true" />
+        <Sparkles className="twinkle w-4 h-4 text-gold-300" aria-hidden="true" />
         <span className="text-sm font-semibold">Ask AI</span>
       </button>
 
