@@ -9,24 +9,16 @@
 // =============================================================================
 import { randomBytes } from 'node:crypto'
 import type { SupabaseClient } from '@supabase/supabase-js'
+import QRCode from 'qrcode'
 import { documentImage } from '@/lib/utils/document-image'
 import { DEFAULT_QUOTATION_COMPANY, escapeHtml } from '@/lib/documents/quotation-html'
 import { computeDocumentTotals, normalizeTaxType, parseTerms } from '@/lib/document-totals'
 import { resolveGstSupply, DEFAULT_SELLER_GSTIN } from '@/lib/gst'
+import { BUSINESS_TIME_ZONE, toISTDate } from '@/lib/utils/dates'
 
 // Everything typed by staff or customers (names, addresses, SKUs, references) is
-// escaped before it goes into the page: `esc` for HTML, `jsString` for inline script.
+// escaped before it goes into the page. Nothing typed is put into the page's script.
 const esc = escapeHtml
-
-/** A JavaScript string literal that is also safe inside a <script> block. */
-function jsString(value: unknown): string {
-  return JSON.stringify(String(value ?? ''))
-    .replace(/</g, '\\u003c')
-    .replace(/>/g, '\\u003e')
-    .replace(/&/g, '\\u0026')
-    .replace(/\u2028/g, '\\u2028')
-    .replace(/\u2029/g, '\\u2029')
-}
 
 /** Only web, same-site and inline images may be used as an <img> source. */
 function safeImageSrc(src: string | null | undefined): string | null {
@@ -98,11 +90,13 @@ export async function renderInvoiceDocument(
     }).format(rounded)
   }
 
+  // Dates are the shop's (India) dates, whatever time zone the server runs in.
   const fmtDate = (d: string) =>
     new Intl.DateTimeFormat('en-IN', {
       day: '2-digit',
       month: 'short',
       year: 'numeric',
+      timeZone: BUSINESS_TIME_ZONE,
     }).format(new Date(d))
 
   type InvoiceItemWithProduct = {
@@ -190,40 +184,40 @@ export async function renderInvoiceDocument(
 
       return `
       <tr>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;font-size:12px;color:#888;text-align:center">${idx + 1}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0">
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;font-size:12px;color:#888;text-align:center">${idx + 1}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0">
           <div style="display:flex;align-items:center;gap:10px">
             ${(() => {
                 const image = documentImage(item.image_url)
                 const src = safeImageSrc(image?.src)
                 const fallback = safeImageSrc(image?.fallback)
                 return src
-                  ? `<img src="${esc(src)}"${fallback && fallback !== src ? ` data-fallback="${esc(fallback)}"` : ''} alt="" style="width:72px;height:72px;object-fit:cover;border-radius:6px;border:1px solid #e8e8e8;flex-shrink:0" />`
-                  : `<div style="width:72px;height:72px;border-radius:6px;background:#f4f4f4;border:1px solid #e8e8e8;flex-shrink:0"></div>`
+                  ? `<img src="${esc(src)}"${fallback && fallback !== src ? ` data-fallback="${esc(fallback)}"` : ''} alt="" style="width:60px;height:60px;object-fit:cover;border-radius:6px;border:1px solid #e8e8e8;flex-shrink:0" />`
+                  : `<div style="width:60px;height:60px;border-radius:6px;background:#f4f4f4;border:1px solid #e8e8e8;flex-shrink:0"></div>`
               })()
             }
-            <div>
+            <div style="min-width:0;overflow-wrap:anywhere">
               <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3">${esc(item.name ?? '—')}</div>
               ${(() => {
                 const description = (typeof item.custom_description === 'string' ? item.custom_description : item.product?.description ?? '').trim()
                 return description
-                  ? `<div style="font-size:11px;color:#444;margin-top:2px;white-space:pre-line;max-width:260px">${esc(description.length > 400 ? `${description.slice(0, 399)}…` : description)}</div>`
+                  ? `<div style="font-size:11px;color:#444;margin-top:2px;white-space:pre-line">${esc(description.length > 400 ? `${description.slice(0, 399)}…` : description)}</div>`
                   : ''
               })()}
               ${item.sku ? `<div style="font-size:10px;color:#888;font-family:monospace;margin-top:2px">${esc(item.sku)}</div>` : ''}
             </div>
           </div>
         </td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555;font-family:monospace">${esc(hsnCode || '—')}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:13px">${esc(item.qty ?? 0)}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(item.unit_price)}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;color:${(item.discount_pct ?? 0) > 0 ? '#dc2626' : '#aaa'}">
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:11px;color:#555;font-family:monospace">${esc(hsnCode || '—')}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:13px">${esc(item.qty ?? 0)}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(item.unit_price)}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;color:${(item.discount_pct ?? 0) > 0 ? '#dc2626' : '#aaa'}">
           ${(item.discount_pct ?? 0) > 0 ? `−${fmt(lineDiscount)}<br/><span style="font-size:10px">(${esc(item.discount_pct)}%)</span>` : '—'}
         </td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(taxable)}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555">${esc(item.gst_pct ?? 0)}%</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(gstAmt)}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;font-weight:600">${fmt(item.line_total)}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(taxable)}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555">${esc(item.gst_pct ?? 0)}%</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(gstAmt)}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;font-weight:600">${fmt(item.line_total)}</td>
       </tr>`
     })
     .join('')
@@ -231,15 +225,15 @@ export async function renderInvoiceDocument(
   // Card surcharge row: base fee + GST on the fee
   const surchargeRow = surchargeBase > 0 ? `
       <tr style="background:#fffbeb">
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;font-size:12px;color:#888;text-align:center">${items.length + 1}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0" colspan="6">
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;font-size:12px;color:#888;text-align:center">${items.length + 1}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0" colspan="6">
           <div style="font-size:13px;font-weight:600;color:#111;line-height:1.3">Card Processing Charge (${esc(paymentCardType || 'Card')})</div>
           <div style="font-size:10px;color:#888;margin-top:2px">${esc(cardSurchargePct)}% of total (after GST) + 18% GST on card charge</div>
         </td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555">18%</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(surchargeGst)}</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#aaa">—</td>
-        <td style="padding:8px 10px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;font-weight:600">${fmt(cardSurcharge + surchargeGst)}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#555">18%</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px">${fmt(surchargeGst)}</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:center;font-size:12px;color:#aaa">—</td>
+        <td style="padding:8px 6px;border-bottom:1px solid #f0f0f0;text-align:right;font-size:13px;font-weight:600">${fmt(cardSurcharge + surchargeGst)}</td>
       </tr>` : ''
 
   const paymentStatusColor: Record<string, string> = {
@@ -265,6 +259,12 @@ export async function renderInvoiceDocument(
        ${(shipTo.city || shipTo.state || shipTo.pincode) ? `<div style="font-size:12px;color:#555;margin-top:2px">${esc([shipTo.city, shipTo.state, shipTo.pincode].filter(Boolean).join(', '))}</div>` : ''}`
     : '<div style="font-size:12px;color:#aaa">—</div>'
 
+
+  // The QR in the header carries the invoice number, customer, amount and date.
+  // It is drawn here, on the server, as a picture inside the page, so it shows on
+  // screen, in print and in the PDF without loading anything from another site.
+  const qrText = `INV:${invoice.invoice_no}|CUST:${(customer?.name ?? '').replace(/[|]/g, '')}|AMT:${grandTotal.toFixed(0)}|DT:${invoice.invoice_date ? toISTDate(invoice.invoice_date) : ''}`
+  const qrImage = await QRCode.toDataURL(qrText, { errorCorrectionLevel: 'M', margin: 0, width: 288 }).catch(() => null)
 
   // ── Staff only: payment controls above the document ───────────────────────
   const staffPanel = customerView ? '' : `  <!-- ── Toolbar (hidden in print) ──────────────────────────────────────── -->
@@ -511,7 +511,7 @@ export async function renderInvoiceDocument(
     table { width: 100%; border-collapse: collapse; }
     thead tr { background: #f5f5f5; }
     thead th {
-      padding: 9px 10px;
+      padding: 9px 6px;
       text-align: left;
       font-size: 10px;
       font-weight: 700;
@@ -553,18 +553,16 @@ export async function renderInvoiceDocument(
     }
     .customer-bar .primary { background: #9c4a1a; }
     @media print {
-      body { padding: 16px; }
-      .sheet { width: auto; margin: 0; padding: 0; zoom: 1 !important; }
+      /* The same sheet as on screen, scaled to the width of the paper (A4 less 1 cm
+         margins is 718px wide), so the columns keep the room they have on screen. */
+      body { padding: 0; }
+      .sheet { width: 836px; margin: 0; padding: 0; zoom: 0.858 !important; }
       .no-print { display: none !important; }
       @page { margin: 1cm; size: A4; }
     }
-    .qr-wrap img, .qr-wrap canvas { display: block !important; }
+    .qr { display: block; image-rendering: pixelated; }
     * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
   </style>
-  ${
-    // The customer's view loads nothing from other sites.
-    customerView ? '' : `<script nonce="${nonce}" src="https://cdn.jsdelivr.net/npm/qrcode@1.5.3/build/qrcode.min.js"></script>`
-  }
 </head>
 <body>
 
@@ -583,7 +581,7 @@ export async function renderInvoiceDocument(
         <div class="invoice-number">${esc(invoice.invoice_no)}</div>
         <div class="invoice-date">Date: ${fmtDate(invoice.invoice_date)}</div>
       </div>
-      <div class="qr-wrap" id="qrcode" style="width:72px;height:72px;flex-shrink:0"></div>
+${qrImage ? `<img class="qr" src="${qrImage}" alt="" width="72" height="72" style="width:72px;height:72px;flex-shrink:0" />` : ''}
     </div>
   </div>
 
@@ -612,15 +610,15 @@ export async function renderInvoiceDocument(
   <table class="items">
     <thead>
       <tr>
-        <th class="text-center" style="width:32px">#</th>
+        <th class="text-center" style="width:28px">#</th>
         <th>Product</th>
-        <th class="text-center" style="width:70px">HSN</th>
-        <th class="text-center" style="width:44px">Qty</th>
-        <th class="text-right" style="width:88px">Unit Price</th>
-        <th class="text-right" style="width:100px">Discount</th>
-        <th class="text-right" style="width:88px">Taxable</th>
-        <th class="text-center" style="width:46px">GST%</th>
-        <th class="text-right" style="width:78px">GST Amt</th>
+        <th class="text-center" style="width:64px">HSN</th>
+        <th class="text-center" style="width:36px">Qty</th>
+        <th class="text-right" style="width:80px">Unit Price</th>
+        <th class="text-right" style="width:78px">Discount</th>
+        <th class="text-right" style="width:82px">Taxable</th>
+        <th class="text-center" style="width:42px">GST%</th>
+        <th class="text-right" style="width:74px">GST Amt</th>
         <th class="text-right" style="width:88px">Total</th>
       </tr>
     </thead>
@@ -700,14 +698,6 @@ export async function renderInvoiceDocument(
 
   <script nonce="${nonce}">
     ${customerView ? customerScript : staffScript}
-
-    // Generate QR code with invoice details
-    try {
-      new QRCode(document.getElementById('qrcode'), {
-        text: ${jsString(`INV:${invoice.invoice_no}|CUST:${(customer?.name ?? '').replace(/[|]/g, '')}|AMT:${grandTotal.toFixed(0)}|DT:${String(invoice.invoice_date).slice(0, 10)}`)},
-        width: 72, height: 72, correctLevel: QRCode.CorrectLevel.M,
-      })
-    } catch(e) {}
 
     // If the small copy of a product photo fails, load the original once.
     document.querySelectorAll('img[data-fallback]').forEach((img) => {
