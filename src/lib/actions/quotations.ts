@@ -24,6 +24,7 @@ import {
 import { nextCompanyInvoiceSequence } from '@/lib/server/invoice-number'
 import { formatInvoiceNo, nextInvoiceSequence } from '@/lib/invoice-number'
 import { todayIST } from '@/lib/utils/dates'
+import { saleDb, takeStockForInvoice } from '@/lib/server/stock'
 import { getDocumentDefaults, type DocumentDefaults } from '@/lib/server/company'
 
 // ---------------------------------------------------------------------------
@@ -703,6 +704,24 @@ export async function convertToInvoice(
     if (qError || !quotation) return { data: null, error: qError?.message ?? 'Quotation not found' }
     if (quotation.stage !== 'Sent') return { data: null, error: 'Quotation must be in Sent stage to convert' }
 
+    // Claim the quotation before anything else: only one conversion can turn it
+    // from Sent to Converted, so a double click (or two people) cannot make two
+    // invoices and take the stock twice. Released again if the invoice fails.
+    const sale = saleDb(supabase)
+    const { data: claimed, error: claimError } = await sale
+      .from('quotations')
+      .update({ stage: 'Converted' })
+      .eq('id', quotationId)
+      .eq('stage', 'Sent')
+      .select('id')
+    if (claimError) return { data: null, error: claimError.message }
+    if (!claimed || claimed.length === 0) {
+      return { data: null, error: 'This quotation has already been converted to an invoice.' }
+    }
+    const release = async () => {
+      await sale.from('quotations').update({ stage: 'Sent' }).eq('id', quotationId).eq('stage', 'Converted')
+    }
+
     // Next invoice number: one more than the highest in the whole company. It is
     // not derived from what this user can see — a salesperson only sees their own
     // invoices, which used to produce numbers that were already taken.
@@ -752,7 +771,10 @@ export async function convertToInvoice(
           .select()
           .single()
 
-        if (custError) return { data: null, error: custError.message }
+        if (custError) {
+          await release()
+          return { data: null, error: custError.message }
+        }
         customerId = newCustomer.id
       }
     }
@@ -807,6 +829,7 @@ export async function convertToInvoice(
     }
 
     if (invError || !invoice) {
+      await release()
       return { data: null, error: invError?.message ?? 'Could not create the invoice. Please try again.' }
     }
 
@@ -836,40 +859,9 @@ export async function convertToInvoice(
         if (retryError) console.error('convertToInvoice: could not copy items', retryError.message)
       }
 
-      // Deduct stock for regular products
-      for (const item of items) {
-        if (item.product_id) {
-          // Try RPC first; fall back to manual fetch-and-update
-          const { error: rpcErr } = await supabase.rpc('decrement_stock', {
-            p_product_id: item.product_id,
-            p_qty: item.qty,
-          })
-          if (rpcErr) {
-            // RPC not available — fallback
-            const { data: p } = await supabase
-              .from('products')
-              .select('stock, sold_count')
-              .eq('id', item.product_id)
-              .single()
-            if (p) {
-              await supabase
-                .from('products')
-                .update({
-                  stock: Math.max(0, p.stock - item.qty),
-                  sold_count: (p.sold_count ?? 0) + item.qty,
-                })
-                .eq('id', item.product_id)
-            }
-          }
-        }
-      }
+      // A sale: the stock leaves the shelf, and each line notes what it took.
+      await takeStockForInvoice(supabase, invoice.id)
     }
-
-    // Mark quotation as converted
-    await supabase
-      .from('quotations')
-      .update({ stage: 'Converted' })
-      .eq('id', quotationId)
 
     // Update lead stage to Won
     if (quotation.lead_id) {
@@ -901,6 +893,7 @@ export async function convertToInvoice(
 
     revalidatePath('/quotations')
     revalidatePath('/invoices')
+    revalidatePath('/inventory')
     revalidatePath('/leads')
     revalidatePath('/dashboard')
     return { data: invoice, error: null }
@@ -931,6 +924,16 @@ export async function deleteQuotation(id: string): Promise<{ error: string | nul
       .select('lead_id')
       .eq('id', id)
       .single()
+
+    // A quotation that became an invoice is a sale: its stock is out and the
+    // customer has been billed. Deleting only the quotation used to leave all of
+    // that behind with nothing pointing at it. The invoice has to go first.
+    const { data: invoices } = await supabase.from('invoices').select('invoice_no').eq('quotation_id', id).limit(1)
+    if (invoices && invoices.length > 0) {
+      return {
+        error: `This quotation became invoice ${invoices[0].invoice_no}. Delete that invoice first (its stock goes back to inventory), then delete the quotation.`,
+      }
+    }
 
     // Items cascade on delete; belt-and-suspenders delete anyway
     await supabase.from('quotation_items').delete().eq('quotation_id', id)

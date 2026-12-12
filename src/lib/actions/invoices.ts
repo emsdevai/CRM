@@ -5,6 +5,8 @@ import { revalidatePath } from 'next/cache'
 import type { Invoice, InvoiceWithItems, PaymentStatus } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser, isMissingColumnError } from '@/lib/server/context'
 import { computeDocumentTotals, documentExtraColumns, EXTRAS_SETUP_MESSAGE } from '@/lib/document-totals'
+import { keepStockForInvoice, readInvoiceStockLines, returnStock, saleDb, takeStockForInvoice } from '@/lib/server/stock'
+import { sameQuantities } from '@/lib/stock'
 
 // ---------------------------------------------------------------------------
 // READ
@@ -265,6 +267,9 @@ export async function updateInvoiceFull(
     }
     if (invErr) return { error: invErr.message }
 
+    // What the invoice holds from stock now, before its lines are rewritten.
+    const linesBefore = await readInvoiceStockLines(supabase, id)
+
     // Replace line items
     await supabase.from('invoice_items').delete().eq('invoice_id', id)
 
@@ -291,6 +296,42 @@ export async function updateInvoiceFull(
       if (itemsErr) return { error: itemsErr.message }
     }
 
+    // The customer's total spent follows the invoice: a changed amount, or a
+    // different customer, moves the money with it.
+    const oldCustomer = (stored.customer_id as string | null) ?? null
+    const newCustomer = input.customer_id !== undefined ? input.customer_id : oldCustomer
+    const oldTotal = Number(stored.grand_total ?? 0)
+    if (oldCustomer !== newCustomer || Math.abs(grandTotal - oldTotal) > 0.005) {
+      const db = saleDb(supabase)
+      const addToSpent = async (customerId: string | null, amount: number) => {
+        if (!customerId || amount === 0) return
+        const { data: customer } = await db.from('customers').select('total_spent').eq('id', customerId).maybeSingle()
+        if (!customer) return
+        await db
+          .from('customers')
+          .update({ total_spent: Math.max(0, Math.round((Number(customer.total_spent ?? 0) + amount) * 100) / 100) })
+          .eq('id', customerId)
+      }
+      if (oldCustomer === newCustomer) {
+        await addToSpent(newCustomer, grandTotal - oldTotal)
+      } else {
+        await addToSpent(oldCustomer, -oldTotal)
+        await addToSpent(newCustomer, grandTotal)
+      }
+      revalidatePath('/customers')
+    }
+
+    // Keep inventory in step with the invoice: if the products or quantities
+    // changed, the old lines go back on the shelf and the new ones come off it.
+    const linesAfter = calculated.map((item) => ({ product_id: item.product_id ?? null, qty: item.qty }))
+    if (sameQuantities(linesBefore, linesAfter)) {
+      await keepStockForInvoice(supabase, id, linesBefore)
+    } else {
+      await returnStock(supabase, linesBefore)
+      await takeStockForInvoice(supabase, id)
+      revalidatePath('/inventory')
+    }
+
     revalidatePath('/invoices')
     revalidatePath(`/invoices/${id}`)
     return { error: null }
@@ -315,12 +356,59 @@ export async function deleteInvoice(id: string): Promise<{ error: string | null 
       return { error: 'Only admins can delete invoices' }
     }
 
+    // Everything the sale changed elsewhere is read first, then undone once the
+    // invoice is really gone: stock, the customer's total, the quotation, the lead.
+    const { data: invoice } = await supabase
+      .from('invoices')
+      .select('invoice_no, quotation_id, lead_id, customer_id, grand_total')
+      .eq('id', id)
+      .maybeSingle()
+    if (!invoice) return { error: 'Invoice not found' }
+    const lines = await readInvoiceStockLines(supabase, id)
+
     await supabase.from('invoice_items').delete().eq('invoice_id', id)
 
     const { error } = await supabase.from('invoices').delete().eq('id', id)
     if (error) return { error: error.message }
 
+    const returned = await returnStock(supabase, lines)
+    const db = saleDb(supabase)
+
+    if (invoice.customer_id) {
+      const { data: customer } = await db.from('customers').select('total_spent').eq('id', invoice.customer_id).maybeSingle()
+      if (customer) {
+        await db
+          .from('customers')
+          .update({ total_spent: Math.max(0, Math.round((Number(customer.total_spent ?? 0) - Number(invoice.grand_total ?? 0)) * 100) / 100) })
+          .eq('id', invoice.customer_id)
+      }
+    }
+
+    // The quotation is open again: it can be converted afresh, or deleted.
+    if (invoice.quotation_id) {
+      await db.from('quotations').update({ stage: 'Sent' }).eq('id', invoice.quotation_id).eq('stage', 'Converted')
+    }
+
+    // The lead was marked Won by this sale. With no other invoice left it is back to a sent quotation.
+    if (invoice.lead_id) {
+      const { count } = await db.from('invoices').select('id', { count: 'exact', head: true }).eq('lead_id', invoice.lead_id)
+      if ((count ?? 0) === 0) {
+        await db.from('leads').update({ stage: 'Quotation Sent' }).eq('id', invoice.lead_id).eq('stage', 'Won')
+      }
+      await db.from('lead_activities').insert({
+        lead_id: invoice.lead_id,
+        type: 'note',
+        text: `Invoice ${invoice.invoice_no} was deleted${returned > 0 ? ` — ${returned} ${returned === 1 ? 'unit' : 'units'} returned to stock` : ''}`,
+        by: user.id,
+      })
+      revalidatePath(`/leads/${invoice.lead_id}`)
+    }
+
     revalidatePath('/invoices')
+    revalidatePath('/quotations')
+    revalidatePath('/inventory')
+    revalidatePath('/customers')
+    revalidatePath('/leads')
     revalidatePath('/dashboard')
     return { error: null }
   } catch {
