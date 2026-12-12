@@ -24,7 +24,7 @@ import {
 import { nextCompanyInvoiceSequence } from '@/lib/server/invoice-number'
 import { formatInvoiceNo, nextInvoiceSequence } from '@/lib/invoice-number'
 import { todayIST } from '@/lib/utils/dates'
-import { saleDb, takeStockForInvoice } from '@/lib/server/stock'
+import { releaseQuotationHold, saleDb, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
 import { getDocumentDefaults, type DocumentDefaults } from '@/lib/server/company'
 
 // ---------------------------------------------------------------------------
@@ -557,6 +557,10 @@ export async function createQuotation(input: {
 
     if (itemsError) return { data: null, error: itemsError.message }
 
+    // A quotation that goes out as Sent holds its stock from now on.
+    await syncQuotationHold(supabase, quotation.id)
+    revalidatePath('/inventory')
+
     // Log lead activity
     if (input.lead_id) {
       await supabase.from('lead_activities').insert({
@@ -617,6 +621,10 @@ export async function approveQuotation(
 
     if (error) return { error: error.message }
 
+    // Approved means sent: its stock is held from here.
+    await syncQuotationHold(supabase, id)
+    revalidatePath('/inventory')
+
     if (quotation?.lead_id) {
       await supabase.from('lead_activities').insert({
         lead_id: quotation.lead_id,
@@ -666,6 +674,9 @@ export async function rejectQuotation(
 
     if (error) return { error: error.message }
 
+    await syncQuotationHold(supabase, id) // a rejected quotation holds nothing
+    revalidatePath('/inventory')
+
     if (quotation?.lead_id) {
       await supabase.from('lead_activities').insert({
         lead_id: quotation.lead_id,
@@ -677,6 +688,72 @@ export async function rejectQuotation(
 
     revalidatePath('/quotations')
     return { error: null }
+  } catch {
+    return { error: 'Unexpected error' }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// CANCEL — the customer is not going ahead. Its stock is free again.
+// ---------------------------------------------------------------------------
+
+/**
+ * Closes a quotation that has not become an invoice: the person who made it, a
+ * manager or an admin. It is kept (as Rejected, with the reason) and whatever
+ * stock it was holding goes back on the shelf.
+ */
+export async function cancelQuotation(
+  id: string,
+  reason?: string,
+): Promise<{ error: string | null; released?: number }> {
+  try {
+    const supabase = await createClient()
+    const { data: { user } } = await getRequestUser()
+    if (!user) return { error: 'Unauthorized' }
+    const { profile } = await getCurrentUserProfile()
+    if (!profile) return { error: 'Unauthorized' }
+
+    const { data: quotation } = await supabase
+      .from('quotations')
+      .select('created_by, stage, lead_id')
+      .eq('id', id)
+      .maybeSingle()
+    if (!quotation) return { error: 'Quotation not found' }
+
+    const mayCancel = profile.role !== 'salesperson' || quotation.created_by === user.id
+    if (!mayCancel) return { error: 'Only the person who made this quotation, a manager or an admin can cancel it' }
+    if (quotation.stage === 'Converted') {
+      return { error: 'This quotation is already an invoice. Delete the invoice first; its stock goes back to this quotation.' }
+    }
+    if (quotation.stage === 'Rejected') return { error: 'This quotation is already closed.' }
+
+    const why = (reason ?? '').trim().slice(0, 300)
+    const { data: closed, error } = await supabase
+      .from('quotations')
+      .update({ stage: 'Rejected', rejected_by: user.id, reject_reason: why ? `Cancelled: ${why}` : 'Cancelled' })
+      .eq('id', id)
+      .eq('stage', quotation.stage)
+      .select('id')
+    if (error) return { error: error.message }
+    if (!closed || closed.length === 0) return { error: 'This quotation changed while you were looking at it. Refresh and try again.' }
+
+    const hold = await syncQuotationHold(supabase, id)
+
+    if (quotation.lead_id) {
+      await supabase.from('lead_activities').insert({
+        lead_id: quotation.lead_id,
+        type: 'note',
+        text: `Quotation cancelled${why ? ` — ${why}` : ''}${hold.released > 0 ? ` (${hold.released} ${hold.released === 1 ? 'unit' : 'units'} back in stock)` : ''}`,
+        by: user.id,
+      })
+      revalidatePath(`/leads/${quotation.lead_id}`)
+    }
+
+    revalidatePath('/quotations')
+    revalidatePath(`/quotations/${id}`)
+    revalidatePath('/inventory')
+    revalidatePath('/dashboard')
+    return { error: null, released: hold.released }
   } catch {
     return { error: 'Unexpected error' }
   }
@@ -859,7 +936,10 @@ export async function convertToInvoice(
         if (retryError) console.error('convertToInvoice: could not copy items', retryError.message)
       }
 
-      // A sale: the stock leaves the shelf, and each line notes what it took.
+      // A sale. What the quotation was holding goes back on the shelf (it is
+      // Converted now, and holds nothing) and is taken at once for the invoice,
+      // each invoice line noting what it took.
+      await syncQuotationHold(supabase, quotationId)
       await takeStockForInvoice(supabase, invoice.id)
     }
 
@@ -935,6 +1015,10 @@ export async function deleteQuotation(id: string): Promise<{ error: string | nul
       }
     }
 
+    // Whatever it was holding goes back on the shelf before its lines disappear.
+    await releaseQuotationHold(supabase, id)
+    revalidatePath('/inventory')
+
     // Items cascade on delete; belt-and-suspenders delete anyway
     await supabase.from('quotation_items').delete().eq('quotation_id', id)
 
@@ -962,6 +1046,8 @@ export async function updateQuotationStage(
       .eq('id', id)
 
     if (error) return { error: error.message }
+    await syncQuotationHold(supabase, id) // Sent holds stock; any other stage lets it go
+    revalidatePath('/inventory')
     revalidatePath('/quotations')
     return { error: null }
   } catch {
@@ -1013,6 +1099,10 @@ export async function updateQuotationMeta(
       .eq('id', id)
 
     if (error) return { error: error.message }
+    if (updatePayload.stage !== undefined) {
+      await syncQuotationHold(supabase, id)
+      revalidatePath('/inventory')
+    }
     revalidatePath('/quotations')
     revalidatePath(`/quotations/${id}`)
     return { error: null }
@@ -1157,6 +1247,9 @@ export async function updateQuotationFull(
     }
     if (headerErr) return { error: headerErr.message }
 
+    // The lines are about to be rewritten: what the old ones hold goes back first.
+    await releaseQuotationHold(supabase, id)
+
     // Replace all items
     await supabase.from('quotation_items').delete().eq('quotation_id', id)
 
@@ -1182,6 +1275,10 @@ export async function updateQuotationFull(
       })),
     )
     if (itemsErr) return { error: itemsErr.message }
+
+    // If it is (still) Sent, the new lines hold their stock.
+    await syncQuotationHold(supabase, id)
+    revalidatePath('/inventory')
 
     revalidatePath('/quotations')
     revalidatePath(`/quotations/${id}`)

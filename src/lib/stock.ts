@@ -1,14 +1,21 @@
 // The rules for moving stock, kept free of the database so they can be tested.
 //
-// Stock leaves the shelf when a quotation becomes an invoice (a sale), and comes
-// back when that invoice is deleted or its quantities are reduced. A quotation on
-// its own never moves stock.
+// A quotation holds its stock from the moment it is Sent: those units are off the
+// shelf for everyone else. The hold ends when the quotation is cancelled,
+// rejected, deleted or goes back to draft (the units return), or when it becomes
+// an invoice (the units are sold). Deleting the invoice reopens the quotation,
+// which holds the stock again until it too is cancelled or deleted.
 
 export interface StockLine {
   product_id: string | null
   qty: number
   /** Units that actually left the shelf for this line; null on lines saved before this was recorded. */
   stock_taken?: number | null
+}
+
+/** Only a quotation that has been sent to the customer holds stock. */
+export function holdsStock(stage: string | null | undefined): boolean {
+  return stage === 'Sent'
 }
 
 const whole = (value: unknown): number => {

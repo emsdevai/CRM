@@ -35,6 +35,8 @@ interface ProductDetailClientProps {
   profile: Profile
   isAdmin: boolean
   isAdminOrManager: boolean
+  /** Sent quotations holding units of this product. */
+  holds?: { id: string; label: string; units: number; forName: string | null; ownerName: string | null }[]
 }
 
 // ---------------------------------------------------------------------------
@@ -45,6 +47,7 @@ export function ProductDetailClient({
   profile,
   isAdmin,
   isAdminOrManager,
+  holds = [],
 }: ProductDetailClientProps) {
   const router = useRouter()
 
@@ -288,6 +291,38 @@ export function ProductDetailClient({
               />
             )}
           </div>
+
+          {/* What is holding stock */}
+          {holds.length > 0 && (
+            <div className="bg-white rounded-xl border border-zinc-200 p-5">
+              <h3 className="text-sm font-semibold text-zinc-900">
+                Held by sent quotations
+                <span className="ml-2 font-normal text-zinc-500">
+                  {holds.reduce((sum, hold) => sum + hold.units, 0)} not counted in the stock above
+                </span>
+              </h3>
+              <p className="mt-1 text-xs text-zinc-500">
+                These units come back if the quotation is cancelled, and are sold when it becomes an invoice.
+              </p>
+              <ul className="mt-3 divide-y divide-zinc-100">
+                {holds.map((hold) => (
+                  <li key={hold.id} className="flex items-center justify-between gap-3 py-2.5">
+                    <div className="min-w-0">
+                      <Link href={`/quotations/${hold.id}`} className="text-sm font-medium text-blue-700 hover:text-blue-800">
+                        Quotation #{hold.label}
+                      </Link>
+                      <p className="truncate text-xs text-zinc-500">
+                        {[hold.forName, hold.ownerName ? `by ${hold.ownerName}` : null].filter(Boolean).join(', ') || '—'}
+                      </p>
+                    </div>
+                    <span className="flex-none text-sm font-semibold tabular-nums text-zinc-900">
+                      {hold.units} {hold.units === 1 ? 'unit' : 'units'}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Stock adjustment */}
           {isAdminOrManager && (

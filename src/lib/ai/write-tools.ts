@@ -17,6 +17,7 @@ import {
   convertToInvoice,
   createQuotation,
   rejectQuotation,
+  cancelQuotation,
   updateQuotationFull,
   type QuotationItemInput,
 } from '@/lib/actions/quotations'
@@ -495,12 +496,12 @@ const quotationAction = defineTool({
   name: 'quotation_action',
   label: 'Updating the quotation',
   description:
-    'Approves or rejects a quotation that is waiting for approval (managers and admins), or converts a Sent quotation into an invoice (the order is confirmed: an invoice number is issued and stock is reduced). Only when the user clearly asked for exactly this on one specific quotation.',
+    'Approves or rejects a quotation that is waiting for approval (managers and admins), cancels a quotation the customer is not going ahead with (it is closed and the stock it was holding goes back to inventory), or converts a Sent quotation into an invoice (the order is confirmed: an invoice number is issued and its stock is sold). Only when the user clearly asked for exactly this on one specific quotation.',
   schema: z
     .object({
       quotation_id: numberOrIdField('quotation_id', '57/26-27'),
-      action: z.enum(['approve', 'reject', 'convert_to_invoice']),
-      reason: z.string().trim().min(2).max(300).optional().describe('Why it is rejected (needed for reject).'),
+      action: z.enum(['approve', 'reject', 'cancel', 'convert_to_invoice']),
+      reason: z.string().trim().min(2).max(300).optional().describe('Why it is rejected (needed for reject) or cancelled (optional).'),
     })
     .strict(),
   async run(ctx, input) {
@@ -517,6 +518,11 @@ const quotationAction = defineTool({
       const result = await rejectQuotation(quotationId, input.reason)
       if (result.error) return { error: `Not rejected: ${result.error}` }
       return { done: 'rejected', quotation_id: quotationId, link: `/quotations/${quotationId}` }
+    }
+    if (input.action === 'cancel') {
+      const result = await cancelQuotation(quotationId, input.reason)
+      if (result.error) return { error: `Not cancelled: ${result.error}` }
+      return { done: 'cancelled', units_back_in_stock: result.released ?? 0, quotation_id: quotationId, link: `/quotations/${quotationId}` }
     }
     const result = await convertToInvoice(quotationId)
     if (result.error || !result.data) return { error: `No invoice was made: ${result.error ?? 'unknown error'}` }

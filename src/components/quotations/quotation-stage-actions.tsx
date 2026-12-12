@@ -4,8 +4,9 @@ import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { toast } from 'sonner'
-import { ArrowRight, Loader2, Send, FileText } from 'lucide-react'
-import { updateQuotationStage, convertToInvoice } from '@/lib/actions/quotations'
+import { ArrowRight, Ban, Loader2, Send, FileText } from 'lucide-react'
+import { updateQuotationStage, convertToInvoice, cancelQuotation } from '@/lib/actions/quotations'
+import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import type { QuotationStage } from '@/lib/types/database'
 
 interface Props {
@@ -13,13 +14,60 @@ interface Props {
   stage: QuotationStage
   userId: string
   createdBy: string
+  /** Managers and admins may cancel anyone's quotation; a salesperson only their own. */
+  canManage?: boolean
 }
 
-export function QuotationStageActions({ quotationId, stage, userId, createdBy }: Props) {
+export function QuotationStageActions({ quotationId, stage, userId, createdBy, canManage = false }: Props) {
   const router = useRouter()
   const [loading, setLoading] = useState<string | null>(null)
+  const [cancelOpen, setCancelOpen] = useState(false)
 
   const isOwner = userId === createdBy
+  const canCancel = isOwner || canManage
+
+  async function handleCancel() {
+    setLoading('cancel')
+    const { error, released } = await cancelQuotation(quotationId)
+    setLoading(null)
+    setCancelOpen(false)
+    if (error) { toast.error(error); return }
+    toast.success(
+      released && released > 0
+        ? `Quotation cancelled — ${released} ${released === 1 ? 'unit is' : 'units are'} back in stock`
+        : 'Quotation cancelled',
+    )
+    router.refresh()
+  }
+
+  const cancelControl = canCancel ? (
+    <>
+      <button
+        type="button"
+        onClick={() => setCancelOpen(true)}
+        disabled={loading !== null}
+        className="flex items-center gap-2 px-4 py-2 text-sm font-medium text-red-600 border border-red-200 bg-white hover:bg-red-50 rounded-lg transition-colors disabled:opacity-50"
+      >
+        <Ban className="w-4 h-4" />
+        Cancel quotation
+      </button>
+      <ConfirmDialog
+        open={cancelOpen}
+        onOpenChange={setCancelOpen}
+        title="Cancel this quotation?"
+        description={
+          stage === 'Sent'
+            ? 'The customer is not going ahead. The quotation is kept as closed, and the stock it is holding goes back to inventory.'
+            : 'The quotation is kept as closed and can no longer be sent or converted.'
+        }
+        confirmLabel="Yes, cancel it"
+        cancelLabel="Keep quotation"
+        variant="destructive"
+        loading={loading === 'cancel'}
+        onConfirm={handleCancel}
+      />
+    </>
+  ) : null
 
   async function handleSubmitForApproval() {
     setLoading('submit')
@@ -50,7 +98,7 @@ export function QuotationStageActions({ quotationId, stage, userId, createdBy }:
 
   if (stage === 'Draft') {
     return (
-      <div className="flex items-center gap-3 py-2">
+      <div className="flex flex-wrap items-center gap-3 py-2">
         <button
           type="button"
           onClick={handleSubmitForApproval}
@@ -69,13 +117,14 @@ export function QuotationStageActions({ quotationId, stage, userId, createdBy }:
           {loading === 'send' ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
           Mark as Sent
         </button>
+        {cancelControl}
       </div>
     )
   }
 
   if (stage === 'Sent') {
     return (
-      <div className="flex items-center gap-3 py-2">
+      <div className="flex flex-wrap items-center gap-3 py-2">
         <button
           type="button"
           onClick={handleConvert}
@@ -89,6 +138,7 @@ export function QuotationStageActions({ quotationId, stage, userId, createdBy }:
           )}
           Convert to Invoice
         </button>
+        {cancelControl}
       </div>
     )
   }
