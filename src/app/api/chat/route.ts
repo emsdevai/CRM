@@ -1,4 +1,5 @@
 import OpenAI from 'openai'
+import { aiProvider, NOT_SWITCHED_ON } from '@/lib/ai/provider'
 import { z } from 'zod'
 import { ASSISTANT_INSTRUCTIONS, buildSessionContext } from '@/lib/ai/system-prompt'
 import { runAssistantTurn, type AssistantTurnUsage } from '@/lib/ai/openai-chat'
@@ -11,10 +12,9 @@ export const maxDuration = 60
 export const dynamic = 'force-dynamic'
 
 // A small, fast model: the questions are lookups, and staff are waiting on a phone.
-// OPENAI_MODEL / OPENAI_REASONING_EFFORT override these without a code change.
+// AI_MODEL / OPENAI_REASONING_EFFORT override these without a code change.
 // Reasoning stays off by default: the Chat Completions API only accepts function
 // tools with reasoning_effort "none" on current models (checked against the API).
-const MODEL = process.env.OPENAI_MODEL?.trim() || 'gpt-5.4-mini'
 const EFFORTS = ['none', 'minimal', 'low', 'medium', 'high'] as const
 const REASONING_EFFORT =
   EFFORTS.find((effort) => effort === process.env.OPENAI_REASONING_EFFORT?.trim().toLowerCase()) ?? 'none'
@@ -68,12 +68,8 @@ export async function POST(request: Request) {
   const ctx = await getSessionContext()
   if (!ctx) return json({ error: 'Please sign in again.' }, 401)
 
-  if (!process.env.OPENAI_API_KEY?.trim()) {
-    return json(
-      { error: 'The AI assistant is not switched on yet. An admin needs to add OPENAI_API_KEY to the server settings.' },
-      503,
-    )
-  }
+  const provider = aiProvider()
+  if (!provider) return json({ error: NOT_SWITCHED_ON }, 503)
 
   // ── What they sent ─────────────────────────────────────────────────────────
   let payload: unknown
@@ -108,7 +104,6 @@ export async function POST(request: Request) {
   }
 
   // ── Stream the answer ──────────────────────────────────────────────────────
-  const client = new OpenAI({ apiKey: process.env.OPENAI_API_KEY.trim(), maxRetries: 1 })
   const system = `${ASSISTANT_INSTRUCTIONS}\n\n${buildSessionContext(ctx.profile, todayIST())}`
 
   const encoder = new TextEncoder()
@@ -131,8 +126,8 @@ export async function POST(request: Request) {
 
       try {
         usage = await runAssistantTurn({
-          client,
-          model: MODEL,
+          client: provider.client,
+          model: provider.model,
           reasoningEffort: REASONING_EFFORT,
           system,
           history,
@@ -156,7 +151,7 @@ export async function POST(request: Request) {
         }
       } finally {
         // Token counts and tool names only — never message content.
-        console.info('[assistant] usage', JSON.stringify({ role: ctx.profile.role, model: MODEL, ...(usage ?? {}) }))
+        console.info('[assistant] usage', JSON.stringify({ role: ctx.profile.role, model: provider.model, ...(usage ?? {}) }))
         if (!closed) {
           try {
             controller.close()

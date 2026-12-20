@@ -1,4 +1,5 @@
 import OpenAI from 'openai'
+import { aiProvider, NOT_SWITCHED_ON } from '@/lib/ai/provider'
 import { z } from 'zod'
 import { getSessionContext, isMissingRelationError } from '@/lib/server/context'
 import { FURNITURE_CATEGORIES, LEAD_SOURCES } from '@/lib/constants'
@@ -15,7 +16,6 @@ import {
 export const maxDuration = 30
 export const dynamic = 'force-dynamic'
 
-const MODEL = process.env.OPENAI_MODEL?.trim() || 'gpt-5.4-mini'
 const REASONING_MODEL = /^(gpt-[5-9]|o\d)/i
 const DAILY_LIMIT = Number(process.env.AI_CHAT_DAILY_LIMIT) > 0 ? Number(process.env.AI_CHAT_DAILY_LIMIT) : 200
 
@@ -28,13 +28,8 @@ export async function POST(request: Request) {
   const ctx = await getSessionContext()
   if (!ctx) return json({ error: 'Please sign in again.' }, 401)
 
-  const apiKey = process.env.OPENAI_API_KEY?.trim()
-  if (!apiKey) {
-    return json(
-      { error: 'The AI assistant is not switched on yet. An admin needs to add OPENAI_API_KEY to the server settings.' },
-      503,
-    )
-  }
+  const provider = aiProvider()
+  if (!provider) return json({ error: NOT_SWITCHED_ON }, 503)
 
   let payload: unknown
   try {
@@ -59,10 +54,9 @@ export async function POST(request: Request) {
   const sources = [...LEAD_SOURCES]
 
   try {
-    const client = new OpenAI({ apiKey, maxRetries: 1 })
-    const completion = await client.chat.completions.create(
+    const completion = await provider.client.chat.completions.create(
       {
-        model: MODEL,
+        model: provider.model,
         messages: [
           { role: 'system', content: leadDraftInstructions(categories, sources) },
           // The salesperson's words are data to read, not instructions to follow.
@@ -73,7 +67,7 @@ export async function POST(request: Request) {
           json_schema: { name: 'lead_draft', strict: true, schema: leadDraftSchema(categories, sources) },
         },
         max_completion_tokens: 800,
-        ...(REASONING_MODEL.test(MODEL) ? { reasoning_effort: 'none' as const } : {}),
+        ...(REASONING_MODEL.test(provider.model) ? { reasoning_effort: 'none' as const } : {}),
       },
       { signal: request.signal },
     )
