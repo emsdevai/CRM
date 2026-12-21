@@ -8,6 +8,7 @@ import {
 } from 'lucide-react'
 import { SafeImage as Image } from '@/components/shared/safe-image'
 import { updateQuotationFull } from '@/lib/actions/quotations'
+import { PhotoButtons } from '@/components/quotations/item-photo'
 import { searchProducts, searchLeads, searchCustomers } from '@/lib/actions/quotations'
 import { formatCurrency } from '@/lib/utils'
 import { cn } from '@/lib/utils'
@@ -631,6 +632,11 @@ export function QuotationEditForm({
                     className="flex-none text-zinc-400 hover:text-red-500 transition-colors p-1">
                     <Trash2 className="w-4 h-4" />
                   </button>
+                </div>
+
+                <div>
+                  <label className="text-xs text-zinc-500 mb-1 block">Photo (optional) — shown on the quotation</label>
+                  <PhotoButtons compact imageUrl={item.image_url ?? ''} onChange={(url) => updateItem(item._key, 'image_url', url || null)} />
                 </div>
 
                 <div>
