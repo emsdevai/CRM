@@ -394,7 +394,7 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
        figures use a compact face so amounts up to 99,99,999.99 fit on one line. */
     table.items { width: calc(100% + 6mm); margin: 11mm -4mm 0 -2mm; border-collapse: collapse; table-layout: fixed; }
     table.items thead th {
-      font-size: 9px; font-weight: 700; letter-spacing: .2px; text-align: right; white-space: nowrap;
+      font-size: 9px; font-weight: 700; letter-spacing: .2px; text-align: right; white-space: normal; line-height: 1.15; overflow-wrap: normal;
       padding: 0 1.2mm 2.5mm; border-bottom: 1.5px solid var(--brand); vertical-align: bottom;
     }
     table.items tbody td {
@@ -580,6 +580,9 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
     }
     fitSheet()
     window.addEventListener('resize', fitSheet)
+    // Fonts load after the first measure on some phones; measure again once they are in.
+    if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitSheet)
+    window.addEventListener('load', fitSheet)
     // If the small copy of a product photo fails, load the original once.
     Array.prototype.forEach.call(document.querySelectorAll('img[data-fallback]'), function (img) {
       function useOriginal() {
