@@ -50,6 +50,8 @@ interface PendingToolCall {
   id: string
   name: string
   arguments: string
+  /** Provider-specific metadata (Gemini's thought signature) that must be sent back unchanged. */
+  extra?: unknown
 }
 
 export async function runAssistantTurn(options: AssistantTurnOptions): Promise<AssistantTurnUsage> {
@@ -118,10 +120,15 @@ export async function runAssistantTurn(options: AssistantTurnOptions): Promise<A
         onText(delta.content)
       }
       for (const part of delta?.tool_calls ?? []) {
-        const call = (calls[part.index] ??= { id: '', name: '', arguments: '' })
+        // Some providers (Gemini) send a whole call in one chunk and leave out `index`,
+        // so a chunk with a new id starts a new call.
+        const index = part.index ?? (part.id || calls.length === 0 ? calls.length : calls.length - 1)
+        const call = (calls[index] ??= { id: '', name: '', arguments: '' })
         if (part.id) call.id = part.id
         if (part.function?.name) call.name += part.function.name
         if (part.function?.arguments) call.arguments += part.function.arguments
+        const extra = (part as { extra_content?: unknown }).extra_content
+        if (extra) call.extra = extra
       }
       if (choice.finish_reason) finishReason = choice.finish_reason
     }
@@ -153,6 +160,7 @@ export async function runAssistantTurn(options: AssistantTurnOptions): Promise<A
         id: call.id,
         type: 'function' as const,
         function: { name: call.name, arguments: call.arguments || '{}' },
+        ...(call.extra ? { extra_content: call.extra } : {}),
       })),
     })
 
