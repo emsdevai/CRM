@@ -87,7 +87,7 @@ export async function getLeaderboard(rangeDays = 30): Promise<{
       const { data: allProfiles } = await supabase
         .from('profiles')
         .select('id, name, role, avatar_url, annual_target')
-        .in('role', ['salesperson', 'manager'])
+        .in('role', ['salesperson', 'manager', 'admin'])
       profileIds = (allProfiles ?? []).map((p: { id: string }) => p.id)
     } else if (profile.role === 'manager') {
       const { data: team } = await supabase
