@@ -1154,8 +1154,16 @@ export async function updateQuotationOwner(
     if (!updated || updated.length === 0) {
       return { error: 'This quotation could not be changed with your access' }
     }
+    // An invoice made from this quotation belongs to the same salesperson, so
+    // it follows the owner. Otherwise the new owner cannot see it.
+    const { error: invoiceErr } = await supabase
+      .from('invoices')
+      .update({ salesperson_id: ownerId })
+      .eq('quotation_id', id)
+    if (invoiceErr) return { error: `Owner changed, but the invoice was not: ${invoiceErr.message}` }
     revalidatePath('/quotations')
     revalidatePath(`/quotations/${id}`)
+    revalidatePath('/invoices')
     return { error: null }
   } catch {
     return { error: 'Unexpected error' }
