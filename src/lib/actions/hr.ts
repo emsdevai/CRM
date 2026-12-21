@@ -494,6 +494,70 @@ export async function getAllLeaveApplications(status?: LeaveStatus): Promise<{ d
   }
 }
 
+export interface LeaveDay {
+  date: string
+  leave_type: string
+  color: string | null
+  status: LeaveStatus
+  half_day: boolean
+}
+
+/**
+ * The days an employee is on leave in a month (approved, or still pending), one
+ * entry per day, for the attendance calendar. Admins and managers may ask for
+ * anyone; everyone else gets their own.
+ */
+export async function getLeaveDaysForMonth(
+  employeeId: string | undefined,
+  year: number,
+  month: number,
+): Promise<{ data: LeaveDay[]; error: string | null }> {
+  try {
+    const { user, profile } = await getCurrentUser()
+    const service = createServiceClient()
+    const targetId = (isAdminOrManager(profile) && employeeId) ? employeeId : user.id
+
+    // Dates are built from local parts, not toISOString(), which would shift a
+    // local midnight back a day for anyone east of UTC (India).
+    const ymd = (d: Date) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
+    const monthStart = `${year}-${String(month).padStart(2, '0')}-01`
+    const monthEnd = ymd(new Date(year, month, 0))
+
+    const { data, error } = await service
+      .from('leave_applications')
+      .select('start_date, end_date, half_day, status, leave_type_id')
+      .eq('employee_id', targetId)
+      .in('status', ['Approved', 'Pending'])
+      .lte('start_date', monthEnd)
+      .gte('end_date', monthStart)
+    if (error) return { data: [], error: error.message }
+
+    const { data: types } = await service.from('leave_types').select('id, name, color')
+    const typeMap = new Map(((types ?? []) as LeaveType[]).map((t) => [t.id, t]))
+
+    const days: LeaveDay[] = []
+    for (const app of (data ?? []) as Array<{ start_date: string; end_date: string; half_day: boolean; status: LeaveStatus; leave_type_id: string }>) {
+      const type = typeMap.get(app.leave_type_id)
+      const cursor = new Date(`${app.start_date}T00:00:00`)
+      const last = new Date(`${app.end_date}T00:00:00`)
+      for (; cursor <= last; cursor.setDate(cursor.getDate() + 1)) {
+        const date = ymd(cursor)
+        if (date < monthStart || date > monthEnd) continue
+        days.push({
+          date,
+          leave_type: type?.name ?? 'Leave',
+          color: type?.color ?? null,
+          status: app.status,
+          half_day: app.half_day,
+        })
+      }
+    }
+    return { data: days, error: null }
+  } catch (err: any) {
+    return { data: [], error: err.message }
+  }
+}
+
 // ---------------------------------------------------------------------------
 // ATTENDANCE
 // ---------------------------------------------------------------------------

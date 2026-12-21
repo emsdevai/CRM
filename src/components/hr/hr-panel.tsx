@@ -36,6 +36,7 @@ import {
   getAttendanceHistory,
   getAttendanceSummary,
   getAllLeaveApplications,
+  getLeaveDaysForMonth,
   getAllEmployeesTodayAttendance,
   saveStoreSettings,
   deleteAttendanceRecord,
@@ -51,6 +52,7 @@ import type {
   LeaveStatus,
   StoreSettings,
 } from '@/lib/types/database'
+import type { LeaveDay } from '@/lib/actions/hr'
 
 // ---------------------------------------------------------------------------
 // Helpers
@@ -382,26 +384,36 @@ function ReviewDialog({
 // Attendance Calendar
 // ---------------------------------------------------------------------------
 function AttendanceCalendar({
-  employeeId, initialHistory, initialSummary,
+  initialHistory, initialSummary, employees = [],
 }: {
-  employeeId?: string
   initialHistory: AttendanceRecord[]
   initialSummary: { present: number; absent: number; late: number; onLeave: number; halfDay: number; totalWorkHours: number } | null
+  /** Admins only: the people whose calendar they can view (empty for everyone else). */
+  employees?: Profile[]
 }) {
   const now = new Date()
   const [viewMonth, setViewMonth] = useState(now.getMonth())
   const [viewYear, setViewYear] = useState(now.getFullYear())
   const [history, setHistory] = useState(initialHistory)
   const [summary, setSummary] = useState(initialSummary)
+  const [leaveDays, setLeaveDays] = useState<LeaveDay[]>([])
   const [loading, setLoading] = useState(false)
+  const [employeeId, setEmployeeId] = useState<string | undefined>(undefined)
 
-  async function loadMonth(year: number, month: number) {
+  async function loadMonth(year: number, month: number, who = employeeId) {
     setLoading(true)
-    const [h, s] = await Promise.all([
-      getAttendanceHistory(employeeId, year, month + 1),
-      getAttendanceSummary(employeeId, year, month + 1),
+    const [h, s, l] = await Promise.all([
+      getAttendanceHistory(who, year, month + 1),
+      getAttendanceSummary(who, year, month + 1),
+      getLeaveDaysForMonth(who, year, month + 1),
     ])
-    setHistory(h.data); setSummary(s.data); setLoading(false)
+    setHistory(h.data); setSummary(s.data); setLeaveDays(l.data); setLoading(false)
+  }
+
+  function pickEmployee(id: string) {
+    const who = id || undefined
+    setEmployeeId(who)
+    loadMonth(viewYear, viewMonth, who)
   }
 
   // Fetch current month's data on mount — the server no longer pre-fetches
@@ -409,6 +421,8 @@ function AttendanceCalendar({
   useEffect(() => {
     if (initialHistory.length === 0) {
       loadMonth(now.getFullYear(), now.getMonth())
+    } else {
+      getLeaveDaysForMonth(undefined, now.getFullYear(), now.getMonth() + 1).then((l) => setLeaveDays(l.data))
     }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -456,6 +470,16 @@ function AttendanceCalendar({
           <h3 className="text-sm font-semibold text-zinc-900">
             {format(new Date(viewYear, viewMonth, 1), 'MMMM yyyy')}
           </h3>
+          {employees.length > 0 && (
+            <select value={employeeId ?? ''} onChange={(e) => pickEmployee(e.target.value)}
+              aria-label="Show calendar for"
+              className="px-2 py-1 rounded-lg border border-zinc-300 bg-white text-xs text-zinc-700">
+              <option value="">My calendar</option>
+              {employees.map((emp) => (
+                <option key={emp.id} value={emp.id}>{emp.name}</option>
+              ))}
+            </select>
+          )}
           <button onClick={nextMonth} disabled={viewYear === now.getFullYear() && viewMonth === now.getMonth()}
             className="p-1.5 rounded-lg hover:bg-zinc-100 transition-colors disabled:opacity-30">
             <ChevronRight className="w-4 h-4 text-zinc-500" />
@@ -478,27 +502,35 @@ function AttendanceCalendar({
                 const dateStr = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}-${String(day).padStart(2, '0')}`
                 const dow = new Date(viewYear, viewMonth, day).getDay()
                 const rec = recMap.get(dateStr) ?? null
+                const leave = leaveDays.find((l) => l.date === dateStr) ?? null
                 const cfg = rec ? STATUS_CONFIG[rec.status] : null
                 const isToday = dateStr === now.toISOString().slice(0, 10)
                 const isFuture = new Date(viewYear, viewMonth, day) > now
                 const isSunday = dow === 0
+                // A leave day with no attendance record is marked as leave.
+                const onLeaveDay = !rec && !!leave
+                const leaveTitle = leave
+                  ? `${leave.leave_type}${leave.half_day ? ' (half day)' : ''}${leave.status === 'Pending' ? ' — pending approval' : ''}`
+                  : ''
 
                 return (
                   <div key={day}
                     className={cn(
                       'aspect-square rounded-lg flex flex-col items-center justify-center text-xs',
                       isFuture ? 'opacity-40' : '',
-                      cfg ? cfg.bg : isSunday ? 'bg-zinc-50' : '',
+                      cfg ? cfg.bg : onLeaveDay ? (leave?.status === 'Pending' ? 'bg-purple-50/50 border border-dashed border-purple-300' : 'bg-purple-50') : isSunday ? 'bg-zinc-50' : '',
                       isToday ? 'ring-2 ring-blue-500 ring-offset-1' : '',
                     )}
-                    title={rec?.status ?? (isSunday ? 'Sunday' : '')}
+                    title={rec?.status ?? (leaveTitle || (isSunday ? 'Sunday' : ''))}
                   >
-                    <span className={cn('font-medium', cfg ? cfg.color : 'text-zinc-600')}>{day}</span>
+                    <span className={cn('font-medium', cfg ? cfg.color : onLeaveDay ? 'text-purple-700' : 'text-zinc-600')}>{day}</span>
                     {cfg
                       ? <span className={cn('w-1.5 h-1.5 rounded-full mt-0.5', cfg.dot)} />
-                      : isSunday
-                        ? <span className="w-1.5 h-1.5 rounded-full bg-zinc-300 mt-0.5" />
-                        : null}
+                      : onLeaveDay
+                        ? <span className="w-1.5 h-1.5 rounded-full mt-0.5" style={{ background: leave?.color ?? '#a855f7' }} />
+                        : isSunday
+                          ? <span className="w-1.5 h-1.5 rounded-full bg-zinc-300 mt-0.5" />
+                          : null}
                   </div>
                 )
               })}
@@ -512,6 +544,12 @@ function AttendanceCalendar({
               <span className={cn('w-2 h-2 rounded-full', STATUS_CONFIG[k].dot)} />{k}
             </div>
           ))}
+          <div className="flex items-center gap-1 text-xs text-zinc-500">
+            <span className="w-2 h-2 rounded-full bg-purple-400" />Leave (no record)
+          </div>
+          <div className="flex items-center gap-1 text-xs text-zinc-500">
+            <span className="w-2 h-2 rounded-full border border-dashed border-purple-400" />Leave pending approval
+          </div>
         </div>
       </div>
     </div>
@@ -539,7 +577,9 @@ function LeaveTab({
   const [filter, setFilter] = useState<LeaveStatus | 'All'>('Pending')
   const [allApps, setAllApps] = useState(allPendingApplications)
   const [filterLoading, setFilterLoading] = useState(false)
+  const [employeeFilter, setEmployeeFilter] = useState('')
   const [, startT] = useTransition()
+  const visibleApps = employeeFilter ? allApps.filter((a) => a.employee_id === employeeFilter) : allApps
 
   async function loadFilter(f: LeaveStatus | 'All') {
     setFilter(f); setFilterLoading(true)
@@ -606,6 +646,14 @@ function LeaveTab({
                   {f}
                 </button>
               ))}
+              <select value={employeeFilter} onChange={(e) => setEmployeeFilter(e.target.value)}
+                aria-label="Filter by employee"
+                className="ml-1 px-2 py-1 rounded-lg border border-zinc-300 bg-white text-xs text-zinc-700">
+                <option value="">All employees</option>
+                {allEmployeeBalances.map(({ employee: emp }) => (
+                  <option key={emp.id} value={emp.id}>{emp.name}</option>
+                ))}
+              </select>
               <button onClick={() => setGrantOpen(true)}
                 className="ml-1 flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-xs font-medium hover:bg-emerald-700">
                 <Award className="w-3 h-3" /> Grant Balance
@@ -615,7 +663,7 @@ function LeaveTab({
           <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
             {filterLoading ? (
               <div className="py-10 text-center text-sm text-zinc-400">Loading...</div>
-            ) : allApps.length === 0 ? (
+            ) : visibleApps.length === 0 ? (
               <div className="py-10 text-center text-sm text-zinc-400">No {filter !== 'All' ? filter.toLowerCase() + ' ' : ''}leave requests</div>
             ) : (
               <div className="overflow-x-auto">
@@ -631,7 +679,7 @@ function LeaveTab({
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-zinc-50">
-                    {allApps.map((app) => {
+                    {visibleApps.map((app) => {
                       const scfg = LEAVE_STATUS_CONFIG[app.status]
                       return (
                         <tr key={app.id} className="hover:bg-zinc-50/50 transition-colors">
@@ -806,7 +854,7 @@ function LeaveTab({
 // ---------------------------------------------------------------------------
 function AttendanceTab({
   isAdmin, todayAttendance: initialToday, attendanceHistory, attendanceSummary,
-  todayAllAttendance: initialTodayAll, storeSettings: initialSettings,
+  todayAllAttendance: initialTodayAll, storeSettings: initialSettings, allEmployees,
 }: {
   isAdmin: boolean
   todayAttendance: AttendanceRecord | null
@@ -814,6 +862,7 @@ function AttendanceTab({
   attendanceSummary: { present: number; absent: number; late: number; onLeave: number; halfDay: number; totalWorkHours: number } | null
   todayAllAttendance: AttendanceRecordFull[]
   storeSettings: StoreSettings | null
+  allEmployees: Profile[]
 }) {
   const [todayRecord, setTodayRecord] = useState(initialToday)
   const [todayAll, setTodayAll] = useState(initialTodayAll)
@@ -1138,7 +1187,11 @@ function AttendanceTab({
       {/* My Calendar */}
       <div>
         <h2 className="text-sm font-semibold text-zinc-900 mb-3">My Attendance History</h2>
-        <AttendanceCalendar initialHistory={attendanceHistory} initialSummary={attendanceSummary} />
+        <AttendanceCalendar
+          initialHistory={attendanceHistory}
+          initialSummary={attendanceSummary}
+          employees={isAdmin ? allEmployees : []}
+        />
       </div>
 
       {/* ── Admin: Geofence Settings ──────────────────────────────────────── */}
@@ -1414,7 +1467,8 @@ export function HRPanel({
         <AttendanceTab key={`att-${key}`} isAdmin={isAdmin}
           todayAttendance={todayAttendance} attendanceHistory={attendanceHistory}
           attendanceSummary={attendanceSummary} todayAllAttendance={todayAllAttendance}
-          storeSettings={storeSettings} />
+          storeSettings={storeSettings}
+          allEmployees={allEmployeeBalances.map((e) => e.employee)} />
       )}
     </div>
   )
