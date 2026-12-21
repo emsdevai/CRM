@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import type { Invoice, InvoiceWithItems, PaymentStatus } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser, isMissingColumnError } from '@/lib/server/context'
 import { computeDocumentTotals, documentExtraColumns, EXTRAS_SETUP_MESSAGE } from '@/lib/document-totals'
-import { keepStockForInvoice, readInvoiceStockLines, returnStock, saleDb, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
+import { findStockShortfalls, keepStockForInvoice, readInvoiceStockLines, returnStock, saleDb, shortfallMessage, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
 import { sameQuantities } from '@/lib/stock'
 
 // ---------------------------------------------------------------------------
@@ -242,6 +242,16 @@ export async function updateInvoiceFull(
     const extras = documentExtraColumns(extraInput, docTotals)
 
     // Update invoice header
+    // Stock check before anything is written: what this invoice already holds
+    // is given back first, so it counts as available.
+    const invoiceHeld = await readInvoiceStockLines(supabase, id)
+    const shortfalls = await findStockShortfalls(
+      supabase,
+      calculated,
+      invoiceHeld.map((line) => ({ product_id: line.product_id ?? null, units: line.stock_taken ?? line.qty })),
+    )
+    if (shortfalls.length > 0) return { error: shortfallMessage(shortfalls) }
+
     const headerUpdate: Record<string, unknown> = {
       subtotal, discount_total: discountTotal, gst_total: gstTotal, grand_total: grandTotal,
     }

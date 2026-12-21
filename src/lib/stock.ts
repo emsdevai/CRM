@@ -86,3 +86,70 @@ export function carryTaken(oldLines: StockLine[], newLines: StockLine[]): (numbe
     return total
   })
 }
+
+export interface StockShortfall {
+  name: string
+  requested: number
+  available: number
+}
+
+export interface ShortfallLine {
+  product_id?: string | null
+  qty: number
+  name?: string
+  is_custom?: boolean
+}
+
+export interface ShortfallProduct {
+  id: string
+  name: string | null
+  stock: number | null
+  type: string | null
+}
+
+/**
+ * Which lines ask for more units than the shelf has. Customised (made-to-order)
+ * items never hold stock, so they are skipped. `alreadyHeld` is what the document
+ * being saved already holds: a save gives those units back first, so they count
+ * as available.
+ */
+export function findShortfalls(
+  products: ShortfallProduct[],
+  lines: ShortfallLine[],
+  alreadyHeld: { product_id?: string | null; units: number }[] = [],
+): StockShortfall[] {
+  const wanted = new Map<string, { requested: number; name: string }>()
+  for (const line of lines) {
+    if (!line.product_id || line.is_custom) continue
+    const qty = Math.max(0, Math.floor(Number(line.qty) || 0))
+    if (qty === 0) continue
+    const current = wanted.get(line.product_id) ?? { requested: 0, name: line.name ?? '' }
+    current.requested += qty
+    wanted.set(line.product_id, current)
+  }
+  const held = new Map<string, number>()
+  for (const line of alreadyHeld) {
+    if (!line.product_id) continue
+    held.set(line.product_id, (held.get(line.product_id) ?? 0) + Math.max(0, Math.floor(Number(line.units) || 0)))
+  }
+  const shortfalls: StockShortfall[] = []
+  for (const product of products) {
+    const want = wanted.get(product.id)
+    if (!want || product.type === 'customized') continue
+    const available = Math.max(0, Math.floor(Number(product.stock) || 0)) + (held.get(product.id) ?? 0)
+    if (want.requested > available) {
+      shortfalls.push({ name: product.name ?? want.name ?? 'Item', requested: want.requested, available })
+    }
+  }
+  return shortfalls
+}
+
+/** A message the user can act on, listing every item that is short. */
+export function shortfallMessage(shortfalls: StockShortfall[]): string {
+  const parts = shortfalls.map((s) =>
+    s.available === 0
+      ? `${s.name} is out of stock`
+      : `${s.name}: only ${s.available} in stock, ${s.requested} asked`,
+  )
+  return `Not enough stock — ${parts.join('; ')}. Add stock or reduce the quantity.`
+}

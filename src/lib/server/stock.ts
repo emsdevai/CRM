@@ -3,7 +3,19 @@ import 'server-only'
 import { createServerClient } from '@supabase/ssr'
 import type { createClient } from '@/lib/supabase/server'
 import { isMissingColumnError } from '@/lib/server/context'
-import { carryTaken, holdsStock, unitsTaken, unitsToReturn, type StockLine } from '@/lib/stock'
+import {
+  carryTaken,
+  findShortfalls,
+  holdsStock,
+  unitsTaken,
+  unitsToReturn,
+  type ShortfallLine,
+  type ShortfallProduct,
+  type StockLine,
+  type StockShortfall,
+} from '@/lib/stock'
+
+export { shortfallMessage, type StockShortfall } from '@/lib/stock'
 
 type Db = Awaited<ReturnType<typeof createClient>>
 
@@ -271,4 +283,21 @@ export async function readProductHolds(supabase: Db, productId: string): Promise
     for_name: q.lead?.name ?? q.customer?.name ?? null,
     owner_name: q.owner?.name ?? null,
   }))
+}
+
+/**
+ * Reads the products behind the lines and returns those that are short (see
+ * findShortfalls). Throws if the products cannot be read, so a save never goes
+ * through unchecked.
+ */
+export async function findStockShortfalls(
+  supabase: Db,
+  lines: ShortfallLine[],
+  alreadyHeld: { product_id?: string | null; units: number }[] = [],
+): Promise<StockShortfall[]> {
+  const ids = [...new Set(lines.filter((l) => l.product_id && !l.is_custom).map((l) => l.product_id as string))]
+  if (ids.length === 0) return []
+  const { data, error } = await supabase.from('products').select('id, name, stock, type').in('id', ids)
+  if (error) throw new Error(`Could not check stock: ${error.message}`)
+  return findShortfalls((data ?? []) as ShortfallProduct[], lines, alreadyHeld)
 }

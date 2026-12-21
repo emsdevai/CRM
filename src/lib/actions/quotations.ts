@@ -24,7 +24,8 @@ import {
 import { nextCompanyInvoiceSequence } from '@/lib/server/invoice-number'
 import { formatInvoiceNo, nextInvoiceSequence } from '@/lib/invoice-number'
 import { todayIST } from '@/lib/utils/dates'
-import { releaseQuotationHold, saleDb, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
+import { findStockShortfalls, releaseQuotationHold, saleDb, shortfallMessage, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
+import { holdsStock } from '@/lib/stock'
 import { getDocumentDefaults, type DocumentDefaults } from '@/lib/server/company'
 
 // ---------------------------------------------------------------------------
@@ -448,6 +449,9 @@ export async function createQuotation(input: {
       if (!allowed.ok) return { data: null, error: allowed.error }
     }
 
+    const shortfalls = await findStockShortfalls(supabase, input.items)
+    if (shortfalls.length > 0) return { data: null, error: shortfallMessage(shortfalls) }
+
     // Calculate line items
     const calculatedItems = input.items.map((item) => {
       const line_base = item.unit_price * item.qty
@@ -780,6 +784,14 @@ export async function convertToInvoice(
 
     if (qError || !quotation) return { data: null, error: qError?.message ?? 'Quotation not found' }
     if (quotation.stage !== 'Sent') return { data: null, error: 'Quotation must be in Sent stage to convert' }
+
+    // The quotation's own hold counts as available for its conversion.
+    const ownHold = (quotation.items ?? []).map((item: { product_id?: string | null; qty: number; stock_taken?: number | null }) => ({
+      product_id: item.product_id ?? null,
+      units: item.stock_taken ?? 0,
+    }))
+    const shortfalls = await findStockShortfalls(supabase, quotation.items ?? [], ownHold)
+    if (shortfalls.length > 0) return { data: null, error: shortfallMessage(shortfalls) }
 
     // Claim the quotation before anything else: only one conversion can turn it
     // from Sent to Converted, so a double click (or two people) cannot make two
@@ -1201,6 +1213,19 @@ export async function updateQuotationFull(
       const allowed = await checkLeadEdit(input.lead_id)
       if (!allowed.ok) return { error: allowed.error }
     }
+
+    const { data: oldItems } = await supabase
+      .from('quotation_items')
+      .select('product_id, stock_taken')
+      .eq('quotation_id', id)
+    const heldNow = holdsStock(quotation.stage as string)
+      ? (oldItems ?? []).map((item: { product_id?: string | null; stock_taken?: number | null }) => ({
+          product_id: item.product_id ?? null,
+          units: item.stock_taken ?? 0,
+        }))
+      : []
+    const shortfalls = await findStockShortfalls(supabase, input.items, heldNow)
+    if (shortfalls.length > 0) return { error: shortfallMessage(shortfalls) }
 
     // Recalculate line items
     const calculatedItems = input.items.map((item) => {
