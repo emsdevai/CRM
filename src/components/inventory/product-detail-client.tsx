@@ -20,7 +20,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { cn, formatCurrency, formatDate, stockStatus } from '@/lib/utils'
-import { adjustStock, updateProduct } from '@/lib/actions/inventory'
+import { adjustStock, setReorderLevel, updateProduct } from '@/lib/actions/inventory'
 import { ProductForm } from '@/components/inventory/product-form'
 import { BarcodeDisplay } from '@/components/inventory/barcode-display'
 import { StockBadge } from '@/components/inventory/stock-badge'
@@ -56,6 +56,7 @@ export function ProductDetailClient({
   const [formLoading, setFormLoading] = useState(false)
 
   const [stockDelta, setStockDelta] = useState(1)
+  const [reorderDraft, setReorderDraft] = useState(String(product.reorder_level ?? 0))
   const [stockReason, setStockReason] = useState('')
   const [stockLoading, setStockLoading] = useState(false)
   const [isPending, startTransition] = useTransition()
@@ -324,8 +325,37 @@ export function ProductDetailClient({
             </div>
           )}
 
-          {/* Stock adjustment */}
-          {isAdminOrManager && (
+          {/* Reorder level — everyone can change it */}
+          <div className="bg-white rounded-xl border border-zinc-200 p-5">
+            <h3 className="text-sm font-semibold text-zinc-900 mb-3">Reorder Level</h3>
+            <div className="flex items-center gap-2">
+              <input
+                type="number"
+                min="0"
+                step="1"
+                value={reorderDraft}
+                onChange={(e) => setReorderDraft(e.target.value)}
+                className="w-28 rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-700"
+                aria-label="Reorder level"
+              />
+              <button
+                type="button"
+                onClick={async () => {
+                  const { data, error } = await setReorderLevel(product.id, Number(reorderDraft))
+                  if (error) toast.error(error)
+                  else if (data) {
+                    toast.success('Reorder level saved')
+                    router.refresh()
+                  }
+                }}
+                className="px-3 py-2 rounded-lg text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 transition-colors"
+              >
+                Save
+              </button>
+            </div>
+          </div>
+
+          {/* Stock adjustment — everyone can adjust stock */}
             <div className="bg-white rounded-xl border border-zinc-200 p-5">
               <h3 className="text-sm font-semibold text-zinc-900 mb-4">
                 Adjust Stock
@@ -406,7 +436,6 @@ export function ProductDetailClient({
                 </div>
               </div>
             </div>
-          )}
 
           {/* Meta */}
           <p className="text-xs text-zinc-400 px-1">

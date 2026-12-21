@@ -5,6 +5,7 @@ import { createServerClient } from '@supabase/ssr'
 import { revalidatePath } from 'next/cache'
 import type { Product, Profile, ProductInsert, ProductUpdate } from '@/lib/types/database'
 import { getCurrentUserProfile } from '@/lib/server/context'
+import { writeShelfFields } from '@/lib/server/stock'
 
 // Service-role client — bypasses RLS (used for writes that the RLS policy
 // would block for salesperson even though the server action already enforces
@@ -411,10 +412,6 @@ export async function adjustStock(
     const { supabase, user, profile } = await getCurrentUserProfile()
     if (!user || !profile) return { data: null, error: 'Not authenticated' }
 
-    if (profile.role === 'salesperson') {
-      return { data: null, error: 'Insufficient permissions' }
-    }
-
     // Fetch current stock first
     const { data: current, error: fetchErr } = await supabase
       .from('products')
@@ -428,14 +425,35 @@ export async function adjustStock(
 
     const newStock = Math.max(0, (current as { stock: number }).stock + delta)
 
-    const { data, error } = await supabase
-      .from('products')
-      .update({ stock: newStock })
-      .eq('id', id)
-      .select()
-      .single()
+    const { data, error } = await writeShelfFields(supabase, id, { stock: newStock })
+    if (error) return { data: null, error }
 
-    if (error) return { data: null, error: error.message }
+    revalidatePath('/inventory')
+    revalidatePath(`/inventory/${id}`)
+    return { data: data as Product, error: null }
+  } catch (err) {
+    return { data: null, error: err instanceof Error ? err.message : 'Unknown error' }
+  }
+}
+
+// ---------------------------------------------------------------------------
+// setReorderLevel — any signed-in user
+// ---------------------------------------------------------------------------
+export async function setReorderLevel(
+  id: string,
+  level: number,
+): Promise<{ data: Product | null; error: string | null }> {
+  try {
+    const { supabase, user, profile } = await getCurrentUserProfile()
+    if (!user || !profile) return { data: null, error: 'Not authenticated' }
+
+    const value = Math.floor(Number(level))
+    if (!Number.isFinite(value) || value < 0) {
+      return { data: null, error: 'Reorder level must be 0 or more' }
+    }
+
+    const { data, error } = await writeShelfFields(supabase, id, { reorder_level: value })
+    if (error) return { data: null, error }
 
     revalidatePath('/inventory')
     revalidatePath(`/inventory/${id}`)

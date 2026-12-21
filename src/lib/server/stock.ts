@@ -136,6 +136,22 @@ export async function readInvoiceStockLines(supabase: Db, invoiceId: string): Pr
   return ((basic.data ?? []) as InvoiceLine[]).map((line) => ({ ...line, stock_taken: null }))
 }
 
+/**
+ * Writes shelf fields (stock, reorder level) for any signed-in user. Row security
+ * only lets managers and admins change products, but everyone may keep the
+ * shelf count right, so this writes with the service key. Callers check the
+ * values.
+ */
+export async function writeShelfFields(
+  fallback: Db,
+  productId: string,
+  values: { stock?: number; reorder_level?: number },
+): Promise<{ data: unknown; error: string | null }> {
+  const { data, error } = await stockDb(fallback).from('products').update(values).eq('id', productId).select().single()
+  if (error) return { data: null, error: error.message }
+  return { data, error: null }
+}
+
 /** Writes what each line took. Quietly does nothing until migration 0019 has been run. */
 async function recordTaken(db: Db, lines: InvoiceLine[], taken: (number | null)[]): Promise<void> {
   for (let index = 0; index < lines.length; index++) {
