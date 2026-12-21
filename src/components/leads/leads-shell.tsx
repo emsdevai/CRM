@@ -178,7 +178,7 @@ export function LeadsShell({
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 mb-6">
         <StatPill label="New" value={stats.newCount} accent="bg-slate-400" />
         <StatPill
-          label="In Progress"
+          label="Open Leads"
           value={stats.inProgressCount}
           accent="bg-blue-500"
         />

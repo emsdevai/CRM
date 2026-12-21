@@ -89,10 +89,9 @@ export default async function LeadsPage({ searchParams }: LeadsPageProps) {
 
   const stats = {
     newCount: allLeadsData.filter(l => l.stage === 'New').length,
+    // Open = not yet Won or Lost (New included)
     inProgressCount: allLeadsData.filter(l =>
-      ['Contacted', 'Qualified', 'Quotation Sent', 'Negotiation'].includes(
-        l.stage,
-      ),
+      !['Won', 'Lost'].includes(l.stage),
     ).length,
     wonThisMonth: allLeadsData.filter(
       l =>

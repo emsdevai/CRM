@@ -90,8 +90,7 @@ export function LeaderboardTable({ entries, type = 'salesperson' }: LeaderboardT
             <th className="text-left py-2 pr-3 text-xs font-medium text-zinc-400 min-w-[120px]">
               Achievement
             </th>
-            <th className="text-right py-2 pr-3 text-xs font-medium text-zinc-400">Leads</th>
-            <th className="text-right py-2 text-xs font-medium text-zinc-400">Conversion</th>
+            <th className="text-right py-2 text-xs font-medium text-zinc-400">Leads</th>
           </tr>
         </thead>
         <tbody className="divide-y divide-zinc-50">
@@ -161,21 +160,6 @@ export function LeaderboardTable({ entries, type = 'salesperson' }: LeaderboardT
                   </span>
                 </td>
 
-                {/* Conversion */}
-                <td className="py-3 text-right">
-                  <span
-                    className={cn(
-                      'text-sm font-medium tabular-nums',
-                      entry.conversion_rate >= 40
-                        ? 'text-emerald-600'
-                        : entry.conversion_rate >= 20
-                          ? 'text-blue-600'
-                          : 'text-zinc-500',
-                    )}
-                  >
-                    {entry.conversion_rate.toFixed(0)}%
-                  </span>
-                </td>
               </tr>
             )
           })}
