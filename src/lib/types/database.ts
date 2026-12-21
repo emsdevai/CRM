@@ -127,6 +127,8 @@ export interface Offer {
   id: string
   title: string
   category: string | null
+  subcategory: string | null
+  family: string | null
   discount_type: DiscountType | null
   discount_value: number | null
   start_date: string | null  // ISO date string

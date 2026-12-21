@@ -69,6 +69,8 @@ export async function getActiveOffers(): Promise<{
 export async function createOffer(data: {
   title: string
   category?: string | null
+  subcategory?: string | null
+  family?: string | null
   discount_type?: 'percentage' | 'flat' | null
   discount_value?: number | null
   start_date?: string | null
@@ -85,6 +87,8 @@ export async function createOffer(data: {
       .insert({
         title: data.title,
         category: data.category ?? null,
+        subcategory: data.subcategory ?? null,
+        family: data.family ?? null,
         discount_type: data.discount_type ?? null,
         discount_value: data.discount_value ?? null,
         start_date: data.start_date ?? null,

@@ -36,6 +36,7 @@ import { cn, formatCurrency, stockStatus } from '@/lib/utils'
 import { useUser } from '@/hooks/use-user'
 import { getProductByBarcode, createCustomizedProduct } from '@/lib/actions/inventory'
 import { getActiveOffers } from '@/lib/actions/catalog'
+import { offerScopeLabel } from '@/lib/offers'
 import { StockBadge } from '@/components/inventory/stock-badge'
 import type { Product, Offer, Lead, Customer } from '@/lib/types/database'
 import { DEFAULT_DISCOUNT_RULES } from '@/lib/constants'
@@ -676,7 +677,7 @@ export default function ScanPage() {
               >
                 <Tag className="w-3 h-3" />
                 {offer.title} — {formatDiscount(offer)}
-                {offer.category && <span className="text-amber-600">({offer.category})</span>}
+                {offerScopeLabel(offer) && <span className="text-amber-600">({offerScopeLabel(offer)})</span>}
               </span>
             ))}
           </div>

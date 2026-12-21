@@ -2,9 +2,9 @@
 
 import { useForm, type Resolver } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
-import { Loader2, Tag, CalendarDays, Percent, IndianRupee } from 'lucide-react'
+import { Loader2, Tag, CalendarDays, Percent, IndianRupee, Layers, Boxes } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { FURNITURE_CATEGORIES } from '@/lib/constants'
+import { FAMILY_MATERIALS, FURNITURE_CATEGORIES, SUBCATEGORIES_BY_CATEGORY } from '@/lib/constants'
 import { offerSchema, type OfferFormValues } from '@/lib/validations'
 import type { Offer } from '@/lib/types/database'
 
@@ -32,6 +32,8 @@ export function OfferForm({ offer, onSubmit, onCancel, loading }: OfferFormProps
     defaultValues: {
       title: offer?.title ?? '',
       category: offer?.category ?? '',
+      subcategory: offer?.subcategory ?? '',
+      family: offer?.family ?? '',
       discount_type: offer?.discount_type ?? undefined,
       discount_value: offer?.discount_value ?? undefined,
       start_date: offer?.start_date ?? '',
@@ -41,6 +43,8 @@ export function OfferForm({ offer, onSubmit, onCancel, loading }: OfferFormProps
   })
 
   const watchedDiscountType = watch('discount_type')
+  const watchedCategory = watch('category')
+  const subcategories = watchedCategory ? (SUBCATEGORIES_BY_CATEGORY[watchedCategory] ?? []) : []
 
   const inputCls = (hasError: boolean) =>
     cn(
@@ -98,6 +102,42 @@ export function OfferForm({ offer, onSubmit, onCancel, loading }: OfferFormProps
         <p className="mt-1 text-xs text-zinc-500">
           Leave empty to apply to all products
         </p>
+      </div>
+
+      {/* ── Subcategory (only when a category is chosen) ─────────────────── */}
+      {subcategories.length > 0 && (
+        <div>
+          <label htmlFor="offer-subcategory" className={labelCls}>
+            <span className="flex items-center gap-1.5">
+              <Layers className="w-3.5 h-3.5" />
+              Subcategory
+            </span>
+          </label>
+          <select id="offer-subcategory" {...register('subcategory')} className={inputCls(false)}>
+            <option value="">All subcategories</option>
+            {subcategories.map((sub) => (
+              <option key={sub} value={sub}>{sub}</option>
+            ))}
+          </select>
+          <p className="mt-1 text-xs text-zinc-500">Leave empty to apply to the whole category</p>
+        </div>
+      )}
+
+      {/* ── Material ─────────────────────────────────────────────────────── */}
+      <div>
+        <label htmlFor="offer-family" className={labelCls}>
+          <span className="flex items-center gap-1.5">
+            <Boxes className="w-3.5 h-3.5" />
+            Material
+          </span>
+        </label>
+        <select id="offer-family" {...register('family')} className={inputCls(false)}>
+          <option value="">All materials</option>
+          {FAMILY_MATERIALS.map((material) => (
+            <option key={material} value={material}>{material}</option>
+          ))}
+        </select>
+        <p className="mt-1 text-xs text-zinc-500">Leave empty to apply to every material</p>
       </div>
 
       {/* ── Discount type (radio) ─────────────────────────────────────────── */}

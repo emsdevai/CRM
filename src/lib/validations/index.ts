@@ -142,6 +142,8 @@ export type ProductFormValues = z.infer<typeof productSchema>
 export const offerSchema = z.object({
   title: z.string().min(2, 'Offer title is required').max(200),
   category: z.string().max(100).optional().or(z.literal('')),
+  subcategory: z.string().max(100).optional().or(z.literal('')),
+  family: z.string().max(100).optional().or(z.literal('')),
   discount_type: z.enum(['percentage', 'flat']).optional().nullable(),
   discount_value: positiveNumeric.optional().nullable(),
   start_date: z

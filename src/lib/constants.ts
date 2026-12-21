@@ -47,7 +47,7 @@ export const NAV_ITEMS: NavItem[] = [
     icon:  'Package',
   },
   {
-    label: 'Catalog',
+    label: 'Catalog & Offers',
     href:  '/catalog',
     icon:  'LayoutGrid',
   },

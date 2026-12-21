@@ -161,6 +161,8 @@ export default function CatalogPage() {
       const { error } = await createOffer({
         title: values.title,
         category: values.category || null,
+        subcategory: values.subcategory || null,
+        family: values.family || null,
         discount_type: values.discount_type || null,
         discount_value: values.discount_value ?? null,
         start_date: values.start_date || null,
@@ -186,6 +188,8 @@ export default function CatalogPage() {
       const { error } = await updateOffer(editOffer.id, {
         title: values.title,
         category: values.category || null,
+        subcategory: values.subcategory || null,
+        family: values.family || null,
         discount_type: values.discount_type || null,
         discount_value: values.discount_value ?? null,
         start_date: values.start_date || null,
