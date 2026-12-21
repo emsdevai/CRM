@@ -321,7 +321,7 @@ async function BestSellersSection() {
   const db = await createClient()
   const { data: products } = await db
     .from('products')
-    .select('id, name, sku, category, price, sold_count, stock')
+    .select('id, name, sku, category, price, sold_count, stock, image_url')
     .order('sold_count', { ascending: false })
     .limit(10)
 
