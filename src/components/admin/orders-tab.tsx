@@ -162,12 +162,12 @@ export function OrdersTab() {
         <h2 className={heading}>Order notifications</h2>
         <div className="mt-4 grid max-w-2xl grid-cols-1 gap-4 sm:grid-cols-2">
           <div>
-            <label htmlFor="factory-days" className={labelCls}>Remind before factory delivery (days)</label>
-            <input id="factory-days" type="number" min="0" max="60" value={days.factory} onChange={(e) => setDays({ ...days, factory: e.target.value })} className={inputCls} />
-          </div>
-          <div>
             <label htmlFor="customer-days" className={labelCls}>Remind before customer delivery (days)</label>
             <input id="customer-days" type="number" min="0" max="60" value={days.customer} onChange={(e) => setDays({ ...days, customer: e.target.value })} className={inputCls} />
+          </div>
+          <div>
+            <label htmlFor="factory-days" className={labelCls}>Remind before factory delivery (days)</label>
+            <input id="factory-days" type="number" min="0" max="60" value={days.factory} onChange={(e) => setDays({ ...days, factory: e.target.value })} className={inputCls} />
           </div>
         </div>
         <p className="mt-1 text-xs text-zinc-500">Late orders are always shown, until they are delivered.</p>

@@ -17,13 +17,17 @@ import { OrderAlertsCard } from '@/components/orders/order-alerts'
 import { DeliveriesWidget } from '@/components/deliveries/deliveries-widget'
 import { AskBar } from '@/components/dashboard/ask-bar'
 import { Spotlight } from '@/components/dashboard/spotlight'
+import { getGreeting, longToday } from '@/components/dashboard/greeting'
+import { OrdersView } from '@/components/dashboard/orders-view'
 import { KpiTile } from '@/components/dashboard/kpi-tile'
 import { MonthRing } from '@/components/dashboard/month-ring'
 import { Pipeline } from '@/components/dashboard/pipeline'
 import { RevenuePanel } from '@/components/dashboard/revenue-panel'
 import { CategoryDonut } from '@/components/dashboard/category-donut'
 import { ActivityTabs } from '@/components/dashboard/activity-tabs'
-import { formatCurrency } from '@/lib/utils'
+import { canOpen } from '@/lib/access'
+import { getCurrentAccess } from '@/lib/server/access'
+import { cn, formatCurrency } from '@/lib/utils'
 import type { Product } from '@/lib/types/database'
 import { BUSINESS_TIME_ZONE, addDays, todayIST } from '@/lib/utils/dates'
 
@@ -42,20 +46,6 @@ const CATEGORY_COLORS: Record<string, string> = {
 }
 // Categories without a colour of their own take the next one from this list.
 const CATEGORY_PALETTE = ['#ad5a22', '#0f766e', '#d1a437', '#4b5d8a', '#7c3a5c', '#7c9a5c', '#c8746a', '#5a2d14']
-
-// ---------------------------------------------------------------------------
-// Time-aware greeting
-// ---------------------------------------------------------------------------
-function getGreeting(name: string | null): string {
-  // The server's clock is not in India: read the hour in IST, whatever the machine.
-  const hour = Number(
-    new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hourCycle: 'h23', timeZone: BUSINESS_TIME_ZONE }).format(new Date()),
-  )
-  const first = name?.split(' ')[0] ?? 'there'
-  if (hour < 12) return `Good morning, ${first}`
-  if (hour < 17) return `Good afternoon, ${first}`
-  return `Good evening, ${first}`
-}
 
 // ---------------------------------------------------------------------------
 // Best sellers: a ranked board, each bar as long as its share of the top seller
@@ -130,7 +120,26 @@ function BestSellers({ products }: { products: Product[] }) {
 // ---------------------------------------------------------------------------
 // Page
 // ---------------------------------------------------------------------------
-export default async function DashboardPage() {
+export default async function DashboardPage({ searchParams }: { searchParams: Promise<{ view?: string | string[] }> }) {
+  const [{ view }, current] = await Promise.all([searchParams, getCurrentAccess()])
+  // Orders has a view of its own for people who can open Orders.
+  if (!current || !canOpen(current.access, 'orders')) return <SalesView />
+  const orders = view === 'orders'
+  return (
+    <div className="space-y-4">
+      <nav aria-label="Dashboard view" className="inline-flex rounded-xl border border-zinc-200 bg-white p-1 text-sm font-medium">
+        {([['Sales', '/dashboard', !orders], ['Orders', '/dashboard?view=orders', orders]] as const).map(([label, href, on]) => (
+          <Link key={label} href={href} aria-current={on ? 'page' : undefined} className={cn('rounded-lg px-5 py-2 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-blue-700', on ? 'bg-blue-700 text-white' : 'text-zinc-600 hover:bg-zinc-50')}>
+            {label}
+          </Link>
+        ))}
+      </nav>
+      {orders ? <OrdersView name={current.profile.name} canCreate={current.access.ordersCreate} /> : <SalesView />}
+    </div>
+  )
+}
+
+async function SalesView() {
   // Fetch all data in parallel
   const [
     profileResult,
@@ -178,14 +187,7 @@ export default async function DashboardPage() {
 
   const monthName = new Intl.DateTimeFormat('en-IN', { month: 'long', timeZone: BUSINESS_TIME_ZONE }).format(new Date())
 
-  // Date string
-  const todayStr = new Intl.DateTimeFormat('en-IN', {
-    weekday: 'long',
-    day: 'numeric',
-    month: 'long',
-    year: 'numeric',
-    timeZone: BUSINESS_TIME_ZONE,
-  }).format(new Date())
+  const todayStr = longToday()
 
   const showApprovalsBanner =
     pendingCount > 0 && profile?.role !== 'salesperson'

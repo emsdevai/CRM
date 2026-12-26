@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/shared/page-header'
 import { DueDate, OrderStageBadge } from '@/components/orders/order-bits'
 import { OrderAssign, OrderDelete, OrderMoney, OrderNoteBox, OrderStageStepper } from '@/components/orders/order-actions'
 import { formatCurrency, formatDateTime } from '@/lib/utils'
-import { formatDay12 } from '@/lib/utils/dates'
+import { formatDaySlash } from '@/lib/utils/dates'
 
 const ACTIVITY_ICONS: Record<string, LucideIcon> = {
   created: ClipboardList, note: MessageSquare, stage: ArrowRight, edit: Pencil, assigned: UserPlus, photo: Camera, payment: IndianRupee,
@@ -50,9 +50,9 @@ export default async function OrderPage({ params }: { params: Promise<{ id: stri
         <div className="space-y-5 lg:col-span-2">
           <section className={card}>
             <dl className="grid grid-cols-2 gap-x-4 gap-y-3 text-sm sm:grid-cols-3">
-              <Fact label="Order date">{formatDay12(order.order_date)}</Fact>
-              <Fact label="Factory delivery"><DueDate date={order.factory_delivery_date} stage={order.stage} /></Fact>
+              <Fact label="Order date">{formatDaySlash(order.order_date)}</Fact>
               <Fact label="Customer delivery"><DueDate date={order.customer_delivery_date} stage={order.stage} /></Fact>
+              <Fact label="Factory delivery"><DueDate date={order.factory_delivery_date} stage={order.stage} /></Fact>
               <Fact label="Department">{order.department ?? '—'}</Fact>
               <Fact label="Order taken by">{nameOf(order.taken_by)}</Fact>
               <Fact label="Given to">{nameOf(order.assigned_to)}</Fact>

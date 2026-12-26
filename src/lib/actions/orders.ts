@@ -9,14 +9,14 @@ import { revalidatePath } from 'next/cache'
 import { accessFor, canOpen, type AppRole } from '@/lib/access'
 import {
   allStages, canEditOrder, canSeeMoney, canSeeOrder, isClosed, isTold, itemsTotal, orderBalance, orderProblem,
-  orderRecipients, orderReminders, CANCELLED_STAGE, DONE_STAGE, FIRST_STAGE,
-  type OrderEvent, type OrderInput, type OrderPeople, type OrderReminder, type OrderViewer, type OrderPaymentStatus,
+  orderFigures, orderRecipients, orderReminders, CANCELLED_STAGE, DONE_STAGE, DUE_SOON_DAYS, FIRST_STAGE,
+  type OrderEvent, type OrderInput, type OrderFigures, type OrderPeople, type OrderReminder, type StatOrder, type OrderViewer, type OrderPaymentStatus,
 } from '@/lib/orders'
 import { getCurrentAccess, NO_TAB_ACCESS } from '@/lib/server/access'
 import { getTeamMemberIds, isMissingRelationError } from '@/lib/server/context'
 import { createServiceClient } from '@/lib/server/service-client'
 import { getOrderSettings } from '@/lib/server/setup'
-import { formatDay12, isDay, todayIST } from '@/lib/utils/dates'
+import { addDays, formatDaySlash, isDay, istDayStart, startOfMonth, todayIST } from '@/lib/utils/dates'
 import type { Role } from '@/lib/types/database'
 
 const SETUP = 'Orders are not ready yet: database file 0026 has to be run in Supabase first.'
@@ -194,15 +194,19 @@ export interface OrderListRow {
 }
 
 const PAGE = 50
-const BOARD_LIMIT = 500
+const OPEN_LIMIT = 500
+
+export type OrderShow = 'open' | 'late' | 'week'
 
 export async function getOrders(filters: {
   stage?: string
   department?: string
   search?: string
   page?: number
-  /** Open orders for the board, without pages. */
-  board?: boolean
+  /** Every open order, without pages. */
+  openOnly?: boolean
+  /** Open orders, or only the late ones or those due within 7 days. */
+  show?: OrderShow
   /** Only this customer's orders. */
   customerId?: string
 } = {}): Promise<{ data: OrderListRow[]; count: number; pageSize: number; stageCounts: Record<string, number>; error: string | null }> {
@@ -221,6 +225,19 @@ export async function getOrders(filters: {
       let q = scoped(query)
       if (filters.department && UUID.test(filters.department)) q = q.eq('department_id', filters.department)
       if (filters.customerId && UUID.test(filters.customerId)) q = q.eq('customer_id', filters.customerId)
+      if (filters.show) {
+        // The same rule as dueState, as a filter.
+        const today = todayIST()
+        const soon = addDays(today, DUE_SOON_DAYS)
+        q = q.not('stage', 'in', `("${CANCELLED_STAGE}","${DONE_STAGE}")`)
+        if (filters.show === 'late') q = q.or(`factory_delivery_date.lt.${today},customer_delivery_date.lt.${today}`)
+        if (filters.show === 'week') {
+          q = q
+            .or(`factory_delivery_date.lte.${soon},customer_delivery_date.lte.${soon}`)
+            .or(`factory_delivery_date.is.null,factory_delivery_date.gte.${today}`)
+            .or(`customer_delivery_date.is.null,customer_delivery_date.gte.${today}`)
+        }
+      }
       const search = filters.search?.trim().slice(0, 80)
       if (search) {
         const pattern = `%${search.replace(/[,()%*\\"]/g, '_')}%`
@@ -238,11 +255,11 @@ export async function getOrders(filters: {
     const page = Math.max(1, Math.floor(filters.page ?? 1))
     let list = filtered(v.db.from('orders').select('*, department:order_departments(name)', { count: 'exact' }))
     if (filters.stage && stages.includes(filters.stage)) list = list.eq('stage', filters.stage)
-    if (filters.board) list = list.not('stage', 'in', `("${CANCELLED_STAGE}","${DONE_STAGE}")`)
+    if (filters.openOnly) list = list.not('stage', 'in', `("${CANCELLED_STAGE}","${DONE_STAGE}")`)
     const ordered = list.order('order_no', { ascending: false })
 
     const [result, ...counts] = await Promise.all([
-      filters.board ? ordered.limit(BOARD_LIMIT) : ordered.range((page - 1) * PAGE, page * PAGE - 1),
+      filters.openOnly ? ordered.limit(OPEN_LIMIT) : ordered.range((page - 1) * PAGE, page * PAGE - 1),
       ...stages.map((stage) => filtered(v.db.from('orders').select('id', { count: 'exact', head: true })).eq('stage', stage)),
     ])
     // Asking for a page past the end is an empty page, not a failure.
@@ -313,6 +330,80 @@ async function readMoney(db: Db, ids: string[]): Promise<Map<string, NonNullable
     const total = Number(totals.find((row) => row.order_id === id)?.total ?? 0)
     return [id, { total, ...orderBalance(total, payments.filter((p) => p.order_id === id).map((p) => ({ amount: Number(p.amount) }))) }]
   }))
+}
+
+// ---------------------------------------------------------------------------
+// The dashboard
+// ---------------------------------------------------------------------------
+
+export interface OrderStats extends OrderFigures {
+  deliveredThisMonth: number
+  /** Admins only. */
+  money: { takenThisMonth: number; receivedThisMonth: number; due: number; dueCount: number } | null
+}
+
+/** Every row of a query, in pages: one request returns 1,000 rows at most. */
+async function readAll(page: (from: number, to: number) => PromiseLike<{ data: unknown; error: { code?: string; message: string } | null }>): Promise<Row[]> {
+  const rows: Row[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await page(from, from + 999)
+    check(error)
+    const found = (data ?? []) as Row[]
+    rows.push(...found)
+    if (found.length < 1000) return rows
+  }
+}
+
+export async function getOrderStats(): Promise<{ data: OrderStats | null; error: string | null }> {
+  try {
+    const v = await viewer()
+    const today = todayIST()
+    const monthStart = startOfMonth(today)
+    const admin = canSeeMoney(v)
+    const [all, departments, settings, delivered, totals, payments] = await Promise.all([
+      readAll((from, to) => v.db
+        .from('orders')
+        .select('id, order_no, order_date, stage, customer_name, factory_delivery_date, customer_delivery_date, department_id, taken_by, assigned_to, created_by')
+        .order('id').range(from, to)),
+      // Also those the admin has removed: orders sent there keep them.
+      v.db.from('order_departments').select('id, name').order('sort_order').order('name'),
+      getOrderSettings(),
+      readAll((from, to) => v.db
+        .from('order_activities').select('order_id')
+        .eq('type', 'stage').like('text', `%→ ${DONE_STAGE}`).gte('created_at', istDayStart(monthStart))
+        .order('id').range(from, to)),
+      admin ? readAll((from, to) => v.db.from('order_money').select('order_id, total').order('order_id').range(from, to)) : null,
+      admin ? readAll((from, to) => v.db.from('order_payments').select('order_id, amount, paid_on').order('id').range(from, to)) : null,
+    ])
+    check(departments.error)
+    const orders = (all as (StatOrder & OrderPeople)[]).filter((order) => canSeeOrder(v, order))
+    const deliveredIds = new Set(delivered.map((row) => row.order_id as string))
+
+    let money: OrderStats['money'] = null
+    if (totals && payments) {
+      const totalOf = new Map(totals.map((row) => [row.order_id as string, Number(row.total)]))
+      const paidOf = new Map<string, number>()
+      for (const row of payments) paidOf.set(row.order_id, (paidOf.get(row.order_id) ?? 0) + Number(row.amount))
+      const live = orders.filter((order) => order.stage !== CANCELLED_STAGE)
+      const dues = live.map((order) => orderBalance(totalOf.get(order.id) ?? 0, [{ amount: paidOf.get(order.id) ?? 0 }]).due).filter((due) => due > 0)
+      money = {
+        takenThisMonth: live.filter((order) => order.order_date >= monthStart && order.order_date <= today).reduce((sum, order) => sum + (totalOf.get(order.id) ?? 0), 0),
+        receivedThisMonth: payments.filter((row) => row.paid_on >= monthStart && row.paid_on <= today).reduce((sum, row) => sum + Number(row.amount), 0),
+        due: dues.reduce((sum, due) => sum + due, 0),
+        dueCount: dues.length,
+      }
+    }
+    return {
+      data: {
+        ...orderFigures(orders, allStages(settings), (departments.data ?? []) as { id: string; name: string }[], today),
+        deliveredThisMonth: orders.filter((order) => order.stage === DONE_STAGE && deliveredIds.has(order.id)).length,
+        money,
+      },
+      error: null,
+    }
+  } catch (err) {
+    return { data: null, error: message(err) }
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -629,7 +720,7 @@ export async function createOrder(
       if (error) return { data: { id: order.id, order_no: order.order_no }, error: `The order is saved, but the advance is not: ${error.message}` }
       await log(v, order.id, 'payment', `Advance of ₹${advance.amount.toLocaleString('en-IN')} received`, true)
     }
-    await tell(v, order as Row & OrderPeople, 'new_order', `New order ${order.order_no} for ${order.customer_name}`, staff)
+    await tell(v, order as Row & OrderPeople, 'new_order', `New order ${order.order_no} for ${order.customer_name}, placed by ${v.name ?? 'someone'}`, staff)
     if (customer.added) revalidatePath('/customers')
     refresh()
     return { data: { id: order.id, order_no: order.order_no }, error: null }
@@ -638,7 +729,7 @@ export async function createOrder(
   }
 }
 
-const day = (value: string | null | undefined) => (value ? formatDay12(value) : 'not set')
+const day = (value: string | null | undefined) => (value ? formatDaySlash(value) : 'not set')
 
 export async function updateOrder(id: string, input: OrderInput): Promise<{ error: string | null }> {
   try {
@@ -672,8 +763,10 @@ export async function updateOrder(id: string, input: OrderInput): Promise<{ erro
       if ((before[column] ?? null) !== (values[column] ?? null)) dates.push(`${label} changed from ${day(before[column])} to ${day(values[column])}`)
     }
     await log(v, id, 'edit', dates.length > 0 ? dates.join('. ') : 'Order details changed')
-    if (dates.length > 0) await tell(v, after, 'dates', `Order ${after.order_no}: ${dates.join('. ')}`, staff)
-    if (values.assigned_to && values.assigned_to !== before.assigned_to) {
+    const reassigned = values.assigned_to !== null && values.assigned_to !== before.assigned_to
+    if (dates.length > 0) await tell(v, after, 'dates', `Order ${after.order_no}, ${after.customer_name}: ${dates.join('. ')}`, staff)
+    else if (!reassigned) await tell(v, after, 'edit', `Order ${after.order_no}, ${after.customer_name}: details changed by ${v.name ?? 'someone'}`, staff)
+    if (reassigned) {
       const name = staff.find((p) => p.id === values.assigned_to)?.name
       await log(v, id, 'assigned', `Order given to ${name}`)
       await tell(v, after, 'assigned', `Order ${after.order_no} was given to ${name}`, staff)
@@ -733,7 +826,8 @@ export async function assignOrder(id: string, personId: string | null): Promise<
     check((await v.db.from('orders').update({ assigned_to: personId }).eq('id', id)).error)
     const text = person ? `given to ${person.name}` : 'not given to anyone'
     await log(v, id, 'assigned', `Order ${text}`)
-    if (person) await tell(v, { ...order, assigned_to: personId }, 'assigned', `Order ${order.order_no}, ${order.customer_name}: ${text}`, staff)
+    // When it is taken away from someone, that person is told too.
+    await tell(v, person ? { ...order, assigned_to: personId } : order, 'assigned', `Order ${order.order_no}, ${order.customer_name}: ${text}`, staff)
     refresh(id)
     return { error: null }
   } catch (err) {
@@ -767,7 +861,7 @@ export async function addOrderPayment(
   try {
     const v = await viewer()
     if (!canSeeMoney(v)) return { error: 'Only an admin can add payments' }
-    await readOrder(v, id)
+    const order = await readOrder(v, id)
     if (!(Number.isFinite(input.amount) && input.amount > 0)) return { error: 'Enter the amount received' }
     if (!isDay(input.paid_on)) return { error: 'Choose the payment date' }
     const money = (await readMoney(v.db, [id])).get(id)!
@@ -777,6 +871,7 @@ export async function addOrderPayment(
       order_id: id, amount: input.amount, method: clean(input.method, 40), paid_on: input.paid_on, note: clean(input.note, 300), created_by: v.id,
     })).error)
     await log(v, id, 'payment', `₹${input.amount.toLocaleString('en-IN')} received${input.method ? ` by ${input.method}` : ''}`, true)
+    await tell(v, order, 'payment', `Order ${order.order_no}, ${order.customer_name}: ₹${input.amount.toLocaleString('en-IN')} received`)
     refresh(id)
     return { error: null }
   } catch (err) {
@@ -788,10 +883,12 @@ export async function removeOrderPayment(id: string, paymentId: string): Promise
   try {
     const v = await viewer()
     if (!canSeeMoney(v)) return { error: 'Only an admin can remove payments' }
+    const order = await readOrder(v, id)
     const { data, error } = await v.db.from('order_payments').delete().eq('id', paymentId).eq('order_id', id).select('amount')
     check(error)
     if (!data || data.length === 0) return { error: 'This payment was not found' }
     await log(v, id, 'payment', `Payment of ₹${Number(data[0].amount).toLocaleString('en-IN')} removed`, true)
+    await tell(v, order, 'payment', `Order ${order.order_no}, ${order.customer_name}: payment of ₹${Number(data[0].amount).toLocaleString('en-IN')} removed`)
     refresh(id)
     return { error: null }
   } catch (err) {
@@ -805,7 +902,7 @@ export async function removeOrderPayment(id: string, paymentId: string): Promise
 
 export interface OrderAlerts {
   reminders: OrderReminder[]
-  updates: { id: string; order_id: string; text: string; created_at: string; read: boolean }[]
+  updates: { id: string; order_id: string; kind: string; text: string; created_at: string; read: boolean }[]
   popupOnLogin: boolean
   showOnDashboard: boolean
   popupOnOrders: boolean
@@ -819,6 +916,9 @@ export async function getOrderAlerts(): Promise<OrderAlerts | null> {
     const v = await viewer()
     const { alerts } = await getOrderSettings()
     const soon = (days: number) => new Date(Date.parse(`${todayIST()}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10)
+    let updatesQuery = v.db.from('order_notifications').select('id, order_id, kind, text, created_at, read_at').eq('user_id', v.id)
+    // Someone who is no longer an admin does not keep reading about money.
+    if (!canSeeMoney(v)) updatesQuery = updatesQuery.neq('kind', 'payment')
     const [open, updates] = await Promise.all([
       v.db
         .from('orders')
@@ -827,7 +927,7 @@ export async function getOrderAlerts(): Promise<OrderAlerts | null> {
         .or(`factory_delivery_date.lte.${soon(alerts.factoryDays)},customer_delivery_date.lte.${soon(alerts.customerDays)}`)
         .order('order_no')
         .limit(1000),
-      v.db.from('order_notifications').select('id, order_id, text, created_at, read_at').eq('user_id', v.id).order('created_at', { ascending: false }).limit(50),
+      updatesQuery.order('created_at', { ascending: false }).limit(50),
     ])
     if (open.error || updates.error) return null
     const mine = ((open.data ?? []) as (Row & OrderPeople)[]).filter(
@@ -836,7 +936,7 @@ export async function getOrderAlerts(): Promise<OrderAlerts | null> {
     return {
       reminders: orderReminders(mine as never, alerts, todayIST()),
       updates: ((updates.data ?? []) as Row[]).map((row) => ({
-        id: row.id, order_id: row.order_id, text: row.text, created_at: row.created_at, read: row.read_at !== null,
+        id: row.id, order_id: row.order_id, kind: row.kind, text: row.text, created_at: row.created_at, read: row.read_at !== null,
       })),
       popupOnLogin: alerts.popupOnLogin,
       showOnDashboard: alerts.showOnDashboard,

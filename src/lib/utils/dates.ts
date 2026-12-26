@@ -156,3 +156,25 @@ export function isDay(value: unknown): value is string {
   const parsed = new Date(`${value}T00:00:00Z`)
   return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value
 }
+
+/** "29/05/2026" → "2026-05-29"; null when it is not a complete, real date of this century. */
+export function parseDaySlash(text: string): string | null {
+  const match = /^(\d{2})\/(\d{2})\/(20\d{2})$/.exec(text)
+  const day = match ? `${match[3]}-${match[2]}-${match[1]}` : null
+  return isDay(day) ? day : null
+}
+
+/** What a dd/mm/yyyy box shows after a key press: puts the slashes in while typing, and leaves deleting alone. */
+export function typeDaySlash(raw: string, before = ''): string {
+  if (isDay(raw.trim())) return formatDaySlash(raw.trim()) // a pasted 2026-05-29
+  const tidy = raw.replace(/[.\-\s]+/g, '/').replace(/[^\d/]/g, '')
+  if (raw.length < before.length) return tidy.slice(0, 10)
+  // "5/1/2027": a single digit followed by a slash gets its zero.
+  const digits = tidy.replace(/(^|\/)(\d)(?=\/)/g, (_match, start: string, digit: string) => `${start}0${digit}`).replace(/\//g, '').slice(0, 8)
+  return digits.slice(0, 2) + (digits.length >= 2 ? '/' : '') + digits.slice(2, 4) + (digits.length >= 4 ? '/' : '') + digits.slice(4)
+}
+
+/** On leaving the box: "05/01/27" → "05/01/2027". */
+export function finishDaySlash(text: string): string {
+  return text.replace(/^(\d{2}\/\d{2}\/)(\d{2})$/, (_match, start: string, year: string) => `${start}20${year}`).replace(/^\/+$/, '')
+}

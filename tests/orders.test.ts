@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
   allStages, canEditOrder, canSeeMoney, canSeeOrder, cleanStages, DEFAULT_ORDER_SETTINGS, itemsTotal, orderBalance,
-  orderProblem, orderRecipients, orderReminders, readOrderSettings, type OrderInput, type OrderViewer,
+  dueState, orderFigures, orderProblem, orderRecipients, orderReminders, readOrderSettings, type OrderInput, type OrderViewer,
 } from '../src/lib/orders'
 
 const order = { taken_by: 'seller', assigned_to: 'worker', created_by: 'seller' }
@@ -91,4 +91,46 @@ test('stages keep their fixed ends, and damaged settings are repaired', () => {
   assert.equal(settings.alerts.notifyAdmins, true)
   assert.deepEqual(allStages(settings), ['Order Placed', 'Polish', 'Delivered', 'Cancelled'])
   assert.deepEqual(readOrderSettings(undefined), DEFAULT_ORDER_SETTINGS)
+})
+
+test('everything on an order is told; payments only to admins', () => {
+  const alerts = { ...DEFAULT_ORDER_SETTINGS.alerts }
+  const order = { taken_by: 'seller', assigned_to: 'factory', created_by: 'seller' }
+  const staff = [
+    { id: 'admin', role: 'admin', role_id: null, canSee: true },
+    { id: 'seller', role: 'salesperson', role_id: null, canSee: true },
+    { id: 'factory', role: 'salesperson', role_id: 'r1', canSee: true },
+  ]
+  for (const event of ['new_order', 'note', 'stage', 'assigned', 'dates', 'edit'] as const) {
+    assert.deepEqual(orderRecipients({ alerts, event, actorId: 'factory', order, staff }), ['admin', 'seller'], event)
+  }
+  assert.deepEqual(orderRecipients({ alerts, event: 'payment', actorId: 'x', order, staff }), ['admin'])
+})
+
+test('settings saved before an event existed start with it on; one switched off stays off', () => {
+  const events = (alerts: object) => readOrderSettings({ alerts }).alerts.events
+  assert.deepEqual(events({ events: ['new_order', 'note'] }), ['new_order', 'note', 'edit', 'payment'])
+  const saved = readOrderSettings({ alerts: { events: ['new_order', 'note'] } }).alerts
+  assert.deepEqual(events({ ...saved, events: ['note'] }), ['note'])
+})
+
+test('dashboard figures: open, late, due, by stage, department and month', () => {
+  const today = '2027-01-05'
+  const make = (id: string, stage: string, factory: string | null, customer: string | null, order_date = '2027-01-02', department_id: string | null = 'd1') =>
+    ({ id, order_no: Number(id), stage, customer_name: `C${id}`, factory_delivery_date: factory, customer_delivery_date: customer, order_date, department_id })
+  const orders = [
+    make('1', 'Order Placed', '2027-01-04', '2027-01-20'), // late: the factory date has passed
+    make('2', 'Polish', '2027-01-12', null, '2026-12-31', 'd2'), // the 7th day still counts
+    make('3', 'Polish', '2027-01-13', null, '2026-08-01', null),
+    make('4', 'Delivered', '2026-12-01', '2026-12-01', '2026-11-30'),
+    make('5', 'Cancelled', '2026-12-01', null),
+    make('6', 'Polish', today, null, '2026-07-31'),
+  ]
+  const figures = orderFigures(orders, ['Order Placed', 'Polish', 'Delivered', 'Cancelled'], [{ id: 'd1', name: 'Wood' }, { id: 'd2', name: 'Cloth' }], today)
+  assert.deepEqual([figures.open, figures.late, figures.dueWeek], [4, 1, 2])
+  assert.deepEqual(figures.stages, [{ stage: 'Order Placed', count: 1 }, { stage: 'Polish', count: 3 }])
+  assert.deepEqual(figures.departments.map((d) => [d.name, d.count, d.late]), [['Wood', 2, 1], ['Cloth', 1, 0], ['No department', 1, 0]])
+  assert.deepEqual(figures.months.map((m) => [m.month, m.count]), [['2026-08', 1], ['2026-09', 0], ['2026-10', 0], ['2026-11', 1], ['2026-12', 1], ['2027-01', 1]])
+  assert.deepEqual(figures.next.map((n) => [n.order_no, n.kind]), [[1, 'factory'], [6, 'factory'], [2, 'factory'], [3, 'factory']])
+  assert.equal(dueState(orders[3], today), null)
 })

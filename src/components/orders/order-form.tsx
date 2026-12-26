@@ -13,6 +13,7 @@ import { cn, formatCurrency } from '@/lib/utils'
 import { compressImage } from '@/lib/utils/compress-image'
 import { todayIST } from '@/lib/utils/dates'
 import { useAccess } from '@/components/providers/app-settings'
+import { DateInput } from '@/components/orders/date-input'
 import { inputCls, labelCls, primaryBtn, quietBtn } from '@/components/orders/order-bits'
 
 export const PAYMENT_METHODS = ['Cash', 'UPI', 'Card', 'Bank Transfer', 'Cheque']
@@ -226,15 +227,15 @@ export function OrderForm({ options, order, userId }: { options: OrderOptions; o
           </div>
           <div>
             <label htmlFor="order-date" className={labelCls}>Order date *</label>
-            <input id="order-date" type="date" required value={form.orderDate} onChange={(e) => set({ orderDate: e.target.value })} className={inputCls} />
-          </div>
-          <div>
-            <label htmlFor="factory-date" className={labelCls}>Factory delivery date</label>
-            <input id="factory-date" type="date" value={form.factoryDate} onChange={(e) => set({ factoryDate: e.target.value })} className={inputCls} />
+            <DateInput id="order-date" required value={form.orderDate} onChange={(orderDate) => set({ orderDate })} />
           </div>
           <div>
             <label htmlFor="customer-date" className={labelCls}>Customer delivery date</label>
-            <input id="customer-date" type="date" value={form.customerDate} onChange={(e) => set({ customerDate: e.target.value })} className={inputCls} />
+            <DateInput id="customer-date" value={form.customerDate} onChange={(customerDate) => set({ customerDate })} />
+          </div>
+          <div>
+            <label htmlFor="factory-date" className={labelCls}>Factory delivery date</label>
+            <DateInput id="factory-date" value={form.factoryDate} onChange={(factoryDate) => set({ factoryDate })} />
           </div>
           <div>
             <label htmlFor="taken-by" className={labelCls}>Order taken by</label>

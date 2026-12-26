@@ -30,7 +30,7 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
   const userInitials = getInitials(profile?.name)
 
   return (
-    <header className="flex h-16 flex-shrink-0 items-center gap-1.5 px-2 sm:gap-3 sm:px-6">
+    <header className="relative flex h-16 flex-shrink-0 items-center gap-1.5 px-2 sm:gap-3 sm:px-6">
       {/* ── Mobile left controls ─────────────────────────────────────── */}
       <div className="lg:hidden flex items-center flex-shrink-0">
         {/* Back arrow on detail pages, hamburger on top-level */}

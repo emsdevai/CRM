@@ -2,7 +2,7 @@
 // stages, who may do what, the money sums, and which orders need a reminder.
 
 import type { Access } from './access'
-import { addDays, daysBetween, formatDay12, isDay } from './utils/dates'
+import { addDays, daysBetween, formatDaySlash, isDay } from './utils/dates'
 
 // ---------------------------------------------------------------------------
 // Settings (business_settings, key "orders")
@@ -14,7 +14,7 @@ export const DONE_STAGE = 'Delivered'
 export const CANCELLED_STAGE = 'Cancelled'
 export const DEFAULT_MIDDLE_STAGES = ['Accepted by Factory', 'In Production', 'Finishing', 'Quality Check', 'Ready for Delivery']
 
-export type OrderEvent = 'new_order' | 'stage' | 'note' | 'assigned' | 'dates'
+export type OrderEvent = 'new_order' | 'stage' | 'note' | 'assigned' | 'dates' | 'edit' | 'payment'
 
 export const ORDER_EVENTS: { key: OrderEvent; label: string }[] = [
   { key: 'new_order', label: 'A new order is placed' },
@@ -22,7 +22,12 @@ export const ORDER_EVENTS: { key: OrderEvent; label: string }[] = [
   { key: 'note', label: 'Someone writes a note' },
   { key: 'assigned', label: 'An order is given to someone' },
   { key: 'dates', label: 'A delivery date is changed' },
+  { key: 'edit', label: 'Anything else on an order is changed' },
+  { key: 'payment', label: 'A payment is added or removed (only admins are told)' },
 ]
+
+/** The events there were before "known" was saved with the settings. */
+const FIRST_EVENTS: OrderEvent[] = ['new_order', 'stage', 'note', 'assigned', 'dates']
 
 export interface OrderSettings {
   middleStages: string[]
@@ -37,6 +42,8 @@ export interface OrderSettings {
     showOnDashboard: boolean
     popupOnOrders: boolean
     events: OrderEvent[]
+    /** The events the admin could choose from when this was saved; a newer one starts switched on. */
+    knownEvents: OrderEvent[]
     /** Who is told. The person who does something is never told about it. */
     notifyAdmins: boolean
     notifyTakenBy: boolean
@@ -56,6 +63,7 @@ export const DEFAULT_ORDER_SETTINGS: OrderSettings = {
     showOnDashboard: true,
     popupOnOrders: true,
     events: ORDER_EVENTS.map((event) => event.key),
+    knownEvents: ORDER_EVENTS.map((event) => event.key),
     notifyAdmins: true,
     notifyTakenBy: true,
     notifyAssigned: true,
@@ -85,6 +93,7 @@ export function readOrderSettings(stored: unknown): OrderSettings {
   const value = (stored && typeof stored === 'object' ? stored : {}) as Record<string, any>
   const alerts = (value.alerts && typeof value.alerts === 'object' ? value.alerts : {}) as Record<string, any>
   const base = DEFAULT_ORDER_SETTINGS
+  const known: unknown[] = Array.isArray(alerts.knownEvents) ? alerts.knownEvents : FIRST_EVENTS
   const flag = (given: unknown, fallback: boolean) => (typeof given === 'boolean' ? given : fallback)
   return {
     middleStages: Array.isArray(value.middleStages) ? cleanStages(value.middleStages) : base.middleStages,
@@ -96,8 +105,9 @@ export function readOrderSettings(stored: unknown): OrderSettings {
       showOnDashboard: flag(alerts.showOnDashboard, base.alerts.showOnDashboard),
       popupOnOrders: flag(alerts.popupOnOrders, base.alerts.popupOnOrders),
       events: Array.isArray(alerts.events)
-        ? ORDER_EVENTS.map((event) => event.key).filter((key) => alerts.events.includes(key))
+        ? ORDER_EVENTS.map((event) => event.key).filter((key) => alerts.events.includes(key) || !known.includes(key))
         : base.alerts.events,
+      knownEvents: base.alerts.knownEvents,
       notifyAdmins: flag(alerts.notifyAdmins, base.alerts.notifyAdmins),
       notifyTakenBy: flag(alerts.notifyTakenBy, base.alerts.notifyTakenBy),
       notifyAssigned: flag(alerts.notifyAssigned, base.alerts.notifyAssigned),
@@ -249,7 +259,7 @@ export interface OrderReminder {
 }
 
 const when = (days: number, due: string): string =>
-  days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} late` : days === 0 ? 'due today' : days === 1 ? 'due tomorrow' : `due in ${days} days (${formatDay12(due)})`
+  days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} late` : days === 0 ? 'due today' : days === 1 ? 'due tomorrow' : `due in ${days} days (${formatDaySlash(due)})`
 
 /** Open orders whose factory or customer date is near or past, the most urgent first. */
 export function orderReminders(
@@ -276,6 +286,65 @@ export function orderReminders(
     add('customer', order.customer_delivery_date, limits.customerDays)
   }
   return reminders.sort((a, b) => a.days - b.days || a.title.localeCompare(b.title))
+}
+
+// ---------------------------------------------------------------------------
+// Figures for the dashboard
+// ---------------------------------------------------------------------------
+
+export interface StatOrder extends DatedOrder {
+  order_date: string
+  department_id: string | null
+}
+
+export const DUE_SOON_DAYS = 7
+
+/** Late: open, with a factory or customer date that has passed. Due: not late, with a date in the next 7 days. */
+export function dueState(order: Pick<StatOrder, 'stage' | 'factory_delivery_date' | 'customer_delivery_date'>, today: string): 'late' | 'soon' | null {
+  if (isClosed(order.stage)) return null
+  const dates = [order.factory_delivery_date, order.customer_delivery_date].filter((date): date is string => date !== null)
+  if (dates.some((date) => date < today)) return 'late'
+  return dates.some((date) => date <= addDays(today, DUE_SOON_DAYS)) ? 'soon' : null
+}
+
+export interface OrderFigures {
+  open: number
+  late: number
+  dueWeek: number
+  stages: { stage: string; count: number }[]
+  departments: { id: string | null; name: string; count: number; late: number }[]
+  /** The last six months, oldest first; cancelled orders are not counted. */
+  months: { month: string; count: number }[]
+  next: { id: string; order_no: number; customer_name: string; stage: string; kind: 'factory' | 'customer'; due: string }[]
+}
+
+export function orderFigures(orders: StatOrder[], stages: string[], departments: { id: string; name: string }[], today: string): OrderFigures {
+  const open = orders.filter((order) => !isClosed(order.stage))
+  const late = open.filter((order) => dueState(order, today) === 'late')
+  const [year, month] = today.split('-').map(Number)
+  const months = Array.from({ length: 6 }, (_, index) => new Date(Date.UTC(year, month - 6 + index, 1)).toISOString().slice(0, 7))
+  const inDepartment = (list: StatOrder[], id: string | null) =>
+    list.filter((order) => (id === null ? !departments.some((d) => d.id === order.department_id) : order.department_id === id)).length
+  // Each open order once, by the nearest date it has.
+  const next = open.flatMap((order) => {
+    const dates = [
+      { kind: 'factory' as const, due: order.factory_delivery_date },
+      { kind: 'customer' as const, due: order.customer_delivery_date },
+    ].filter((date): date is { kind: 'factory' | 'customer'; due: string } => date.due !== null).sort((a, b) => a.due.localeCompare(b.due))
+    return dates.length > 0 ? [{ id: order.id, order_no: order.order_no, customer_name: order.customer_name, stage: order.stage, ...dates[0] }] : []
+  })
+  return {
+    open: open.length,
+    late: late.length,
+    dueWeek: open.filter((order) => dueState(order, today) === 'soon').length,
+    stages: stages.filter((stage) => !isClosed(stage)).map((stage) => ({ stage, count: open.filter((order) => order.stage === stage).length })),
+    departments: [...departments.map((d) => ({ ...d })), { id: null, name: 'No department' }]
+      .map((d) => ({ id: d.id, name: d.name, count: inDepartment(open, d.id), late: inDepartment(late, d.id) }))
+      .filter((d) => d.count > 0)
+      .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name)),
+    months: months.map((m) => ({ month: m, count: orders.filter((order) => order.stage !== CANCELLED_STAGE && order.order_date.startsWith(m)).length })),
+    next: next.sort((a, b) => a.due.localeCompare(b.due) || a.order_no - b.order_no).slice(0, 6),
+  }
 }
 
 export interface AlertPerson {
@@ -306,6 +375,8 @@ export function orderRecipients(input: {
   if (!alerts.events.includes(event)) return []
   return staff
     .filter((person) => person.id !== actorId && person.canSee && isTold(alerts, order, person))
+    // Money is for admins only, whatever the settings say.
+    .filter((person) => event !== 'payment' || person.role === 'admin')
     .map((person) => person.id)
 }
 

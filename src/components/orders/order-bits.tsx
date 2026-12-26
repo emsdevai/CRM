@@ -4,7 +4,7 @@
 
 import { cn } from '@/lib/utils'
 import { CANCELLED_STAGE, DONE_STAGE, FIRST_STAGE, isClosed, type OrderPaymentStatus } from '@/lib/orders'
-import { daysBetween, formatDay12, todayIST } from '@/lib/utils/dates'
+import { daysBetween, formatDaySlash, todayIST } from '@/lib/utils/dates'
 
 export const inputCls = cn(
   'w-full rounded-lg border border-zinc-300 bg-white px-3 py-2 text-base text-zinc-900 sm:text-sm',
@@ -39,7 +39,7 @@ export function DueDate({ date, stage }: { date: string | null; stage: string })
   const note = isClosed(stage) || days > 3 ? null : days < 0 ? `${-days} ${days === -1 ? 'day' : 'days'} late` : days === 0 ? 'today' : days === 1 ? 'tomorrow' : `in ${days} days`
   return (
     <span className="whitespace-nowrap">
-      {formatDay12(date)}
+      {formatDaySlash(date)}
       {note && <span className={cn('ml-1.5 text-xs font-medium', days < 0 ? 'text-red-600' : 'text-amber-700')}>{note}</span>}
     </span>
   )

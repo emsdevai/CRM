@@ -17,7 +17,8 @@ import {
   Truck,
   type LucideIcon,
 } from 'lucide-react'
-import { cn } from '@/lib/utils'
+import { cn, formatRelativeTime } from '@/lib/utils'
+import { ORDER_UPDATE_ICONS, useOrderAlerts } from '@/components/orders/order-alerts'
 import type {
   AppNotification,
   NotificationFeed,
@@ -36,6 +37,17 @@ const ICONS: Record<NotificationKind, LucideIcon> = {
   new_invoice: Receipt,
   new_quotation: FileText,
   low_stock: Package,
+}
+
+interface BellItem {
+  id: string
+  severity: NotificationSeverity
+  title: string
+  body: string
+  href: string
+  icon: LucideIcon
+  /** Set for order updates: the server remembers which were read, on every device. */
+  orderUpdate?: { id: string; read: boolean }
 }
 
 const SEVERITY_CLS: Record<NotificationSeverity, string> = {
@@ -111,12 +123,32 @@ export function NotificationBell({ userId }: { userId: string }) {
     }
   }, [open])
 
-  const items = useMemo<AppNotification[]>(() => data?.items ?? [], [data])
-  const unread = useMemo(() => items.filter((item) => !read.has(item.id)), [items, read])
+  const { alerts, markRead: markOrdersRead, hideMessages } = useOrderAlerts()
+  // What is new on orders comes first, then the rest of the business, then the order updates already read.
+  const items = useMemo<BellItem[]>(() => {
+    const updates = (alerts?.updates ?? []).slice(0, 20).map((update): BellItem => ({
+      id: `order:${update.id}`,
+      severity: 'info',
+      title: update.text,
+      body: formatRelativeTime(update.created_at),
+      href: `/orders/${update.order_id}`,
+      icon: ORDER_UPDATE_ICONS[update.kind] ?? Package,
+      orderUpdate: { id: update.id, read: update.read },
+    }))
+    return [
+      ...updates.filter((item) => !item.orderUpdate?.read),
+      ...(data?.items ?? []).map((item: AppNotification): BellItem => ({ ...item, icon: ICONS[item.kind] ?? Bell })),
+      ...updates.filter((item) => item.orderUpdate?.read),
+    ]
+  }, [alerts, data])
+  const isRead = useCallback((item: BellItem) => item.orderUpdate?.read ?? read.has(item.id), [read])
+  const unread = useMemo(() => items.filter((item) => !isRead(item)), [items, isRead])
   const urgentUnread = unread.some((item) => item.severity === 'critical')
 
   const markRead = useCallback(
-    (ids: string[]) => {
+    (list: BellItem[]) => {
+      markOrdersRead(list.flatMap((item) => (item.orderUpdate ? [item.orderUpdate.id] : [])))
+      const ids = list.filter((item) => !item.orderUpdate).map((item) => item.id)
       setRead((previous) => {
         const next = new Set(previous)
         ids.forEach((id) => next.add(id))
@@ -124,16 +156,18 @@ export function NotificationBell({ userId }: { userId: string }) {
         return next
       })
     },
-    [userId],
+    [markOrdersRead, userId],
   )
 
   return (
-    <div ref={containerRef} className="relative">
+    <div ref={containerRef} className="sm:relative">
       <button
         type="button"
         onClick={() => {
           setOpen((value) => !value)
-          if (!open) void refetch()
+          if (open) return
+          hideMessages()
+          void refetch()
         }}
         aria-label={unread.length > 0 ? `Notifications, ${unread.length} unread` : 'Notifications'}
         aria-haspopup="dialog"
@@ -163,7 +197,7 @@ export function NotificationBell({ userId }: { userId: string }) {
           role="dialog"
           aria-label="Notifications"
           className={cn(
-            'absolute right-0 top-full mt-2 z-50 w-[min(24rem,calc(100vw-1.5rem))]',
+            'absolute inset-x-3 top-full z-50 mt-2 sm:left-auto sm:right-0 sm:w-96',
             'bg-white border border-zinc-200 rounded-xl shadow-xl overflow-hidden',
           )}
         >
@@ -177,7 +211,7 @@ export function NotificationBell({ userId }: { userId: string }) {
             {unread.length > 0 && (
               <button
                 type="button"
-                onClick={() => markRead(items.map((item) => item.id))}
+                onClick={() => markRead(items)}
                 className="inline-flex items-center gap-1 text-xs font-medium text-blue-600 hover:text-blue-700"
               >
                 <CheckCheck className="w-3.5 h-3.5" aria-hidden="true" />
@@ -207,14 +241,14 @@ export function NotificationBell({ userId }: { userId: string }) {
             ) : (
               <ul className="divide-y divide-zinc-100">
                 {items.map((item) => {
-                  const Icon = ICONS[item.kind] ?? Bell
-                  const isUnread = !read.has(item.id)
+                  const Icon = item.icon
+                  const isUnread = !isRead(item)
                   return (
                     <li key={item.id}>
                       <Link
                         href={item.href}
                         onClick={() => {
-                          markRead([item.id])
+                          markRead([item])
                           setOpen(false)
                         }}
                         className={cn(

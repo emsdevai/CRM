@@ -10,10 +10,11 @@ import { Check, Loader2, Plus, Send, Trash2 } from 'lucide-react'
 import { addOrderNote, addOrderPayment, assignOrder, deleteOrder, removeOrderPayment, setOrderStage, type OrderDetail, type OrderPerson } from '@/lib/actions/orders'
 import { CANCELLED_STAGE, DONE_STAGE } from '@/lib/orders'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
+import { DateInput } from '@/components/orders/date-input'
 import { PAYMENT_METHODS, PersonSelect } from '@/components/orders/order-form'
 import { inputCls, labelCls, PaymentBadge, primaryBtn, quietBtn } from '@/components/orders/order-bits'
 import { cn, formatCurrency } from '@/lib/utils'
-import { formatDay12, todayIST } from '@/lib/utils/dates'
+import { formatDaySlash, todayIST } from '@/lib/utils/dates'
 
 function useSave() {
   const router = useRouter()
@@ -101,14 +102,14 @@ export function OrderNoteBox({ orderId }: { orderId: string }) {
     <form
       onSubmit={(event) => {
         event.preventDefault()
-        if (note.trim()) run(() => addOrderNote(orderId, note), 'Note added', () => setNote(''))
+        if (note.trim()) run(() => addOrderNote(orderId, note), 'Note sent', () => setNote(''))
       }}
       className="flex items-end gap-2"
     >
       <textarea rows={2} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} placeholder="Write a note. Everyone on this order can read it and reply." aria-label="Note" className={cn(inputCls, 'resize-y')} />
-      <button type="submit" disabled={busy || !note.trim()} className={primaryBtn} aria-label="Add note">
+      <button type="submit" disabled={busy || !note.trim()} className={primaryBtn} aria-label="Send note">
         {busy ? <Loader2 className="h-4 w-4 animate-spin" /> : <Send className="h-4 w-4" />}
-        <span className="hidden sm:inline">Add</span>
+        Send
       </button>
     </form>
   )
@@ -169,7 +170,7 @@ export function OrderMoney({ orderId, money }: { orderId: string; money: NonNull
             <li key={payment.id} className="flex items-center justify-between gap-3 py-2 text-sm">
               <span className="min-w-0">
                 <span className="font-medium tabular-nums text-zinc-900">{formatCurrency(payment.amount)}</span>
-                <span className="ml-2 text-zinc-500">{[payment.method, formatDay12(payment.paid_on), payment.note].filter(Boolean).join(' · ')}</span>
+                <span className="ml-2 text-zinc-500">{[payment.method, formatDaySlash(payment.paid_on), payment.note].filter(Boolean).join(' · ')}</span>
               </span>
               <button type="button" disabled={busy} onClick={() => { if (window.confirm('Remove this payment?')) run(() => removeOrderPayment(orderId, payment.id), 'Payment removed') }} className="rounded p-1.5 text-zinc-400 hover:bg-red-50 hover:text-red-600" aria-label={`Remove payment of ${formatCurrency(payment.amount)}`}>
                 <Trash2 className="h-4 w-4" />
@@ -192,7 +193,7 @@ export function OrderMoney({ orderId, money }: { orderId: string; money: NonNull
         >
           <div><label htmlFor="pay-amount" className={labelCls}>Amount (₹)</label><input id="pay-amount" type="number" min="0.01" step="0.01" inputMode="decimal" required value={amount} onChange={(e) => setAmount(e.target.value)} className={inputCls} /></div>
           <div><label htmlFor="pay-method" className={labelCls}>Paid by</label><select id="pay-method" value={method} onChange={(e) => setMethod(e.target.value)} className={inputCls}>{PAYMENT_METHODS.map((m) => <option key={m}>{m}</option>)}</select></div>
-          <div className="col-span-2"><label htmlFor="pay-date" className={labelCls}>Date</label><input id="pay-date" type="date" required value={paidOn} onChange={(e) => setPaidOn(e.target.value)} className={inputCls} /></div>
+          <div className="col-span-2"><label htmlFor="pay-date" className={labelCls}>Date</label><DateInput id="pay-date" required value={paidOn} onChange={setPaidOn} /></div>
           <div className="col-span-2 flex justify-end gap-2">
             <button type="button" onClick={() => setAdding(false)} className={quietBtn}>Cancel</button>
             <button type="submit" disabled={busy} className={primaryBtn}>{busy && <Loader2 className="h-4 w-4 animate-spin" />} Save payment</button>

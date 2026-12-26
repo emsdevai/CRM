@@ -8,7 +8,10 @@ import {
   endOfMonth,
   endOfWeek,
   financialYearLabel,
+  finishDaySlash,
   formatDaySlash,
+  parseDaySlash,
+  typeDaySlash,
   isLateClockIn,
   istDayStart,
   startOfFinancialYear,
@@ -78,4 +81,20 @@ test('a missing or unreadable clock-in time falls back to 09:30', () => {
 test('only real calendar days are accepted', () => {
   assert.equal(isDay('2028-02-29'), true)
   for (const wrong of ['2026-02-29', '2026-13-01', '26-12-2026', '2026-12-26T00:00', '', null, 5]) assert.equal(isDay(wrong), false)
+})
+
+test('a date is typed as dd/mm/yyyy', () => {
+  // key by key, the slashes come by themselves
+  let text = ''
+  for (const key of '05012027') text = typeDaySlash(text + key, text)
+  assert.equal(text, '05/01/2027')
+  assert.equal(parseDaySlash(text), '2027-01-05') // 5 January, not 1 May
+  text = ''
+  for (const key of '5/1/2027') text = typeDaySlash(text + key, text)
+  assert.equal(text, '05/01/2027')
+  assert.equal(typeDaySlash('05/01', '05/01/'), '05/01') // deleting is left alone
+  assert.equal(typeDaySlash('2027-01-05'), '05/01/2027') // pasted
+  assert.equal(typeDaySlash('5-1-2027'), '05/01/2027')
+  assert.equal(finishDaySlash('05/01/27'), '05/01/2027')
+  for (const wrong of ['', '31/02/2027', '12/31/2027', '05/01/202', '05/01/0027']) assert.equal(parseDaySlash(wrong), null)
 })

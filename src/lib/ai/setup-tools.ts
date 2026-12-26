@@ -31,7 +31,7 @@ const searchOrders = defineTool({
     const stages = allStages(await getOrderSettings())
     const stage = input.stage && stages.find((name) => name.toLowerCase() === input.stage?.toLowerCase())
     if (input.stage && !stage) return { error: `There is no stage "${input.stage}". The stages are: ${stages.join(', ')}.` }
-    const { data, count, error } = await getOrders({ search: input.search, stage: stage || undefined, board: input.open_only })
+    const { data, count, error } = await getOrders({ search: input.search, stage: stage || undefined, openOnly: input.open_only })
     if (error) return { error }
     const rows = input.open_only
       ? [...data].sort((a, b) => (a.customer_delivery_date ?? '9999').localeCompare(b.customer_delivery_date ?? '9999'))
