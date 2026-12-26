@@ -1,10 +1,6 @@
 import type { NextConfig } from 'next'
 
 const nextConfig: NextConfig = {
-  typescript: {
-    // Pre-existing implicit-any errors — fixed below but ignored as a safety net
-    ignoreBuildErrors: true,
-  },
   images: {
     // Product photos are uploaded under unique names and never overwritten, so a
     // resized copy can be kept for a month instead of being remade every few hours.
