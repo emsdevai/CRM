@@ -2,6 +2,7 @@ import 'server-only'
 
 import type { SupabaseClient } from '@supabase/supabase-js'
 import { invoiceSharePath, quotationSharePath } from '@/lib/share-link'
+import { withGstView, type GstView } from '@/lib/gst-view'
 import { shareSecret } from '@/lib/server/share-secret'
 import { quotationLabel } from '@/lib/quotation'
 import { whatsappNumber, type SharedDocumentKind } from '@/lib/whatsapp'
@@ -73,4 +74,5 @@ export async function readSendTarget(
 }
 
 /** The link the assistant replies with; opening it leads to the customer's WhatsApp chat. */
-export const sendPath = (kind: SharedDocumentKind, id: string) => `/send/${kind}/${id}`
+export const sendPath = (kind: SharedDocumentKind, id: string, gstView: GstView | null = null) =>
+  withGstView(`/send/${kind}/${id}`, kind === 'quotation' ? gstView : null)

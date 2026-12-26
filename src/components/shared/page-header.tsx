@@ -14,6 +14,8 @@ interface PageHeaderProps {
   actions?: ReactNode
   breadcrumb?: BreadcrumbItem[]
   className?: string
+  /** Many actions: keep them on their own row under the title on every screen. */
+  actionsBelow?: boolean
 }
 
 export function PageHeader({
@@ -22,6 +24,7 @@ export function PageHeader({
   actions,
   breadcrumb,
   className,
+  actionsBelow = false,
 }: PageHeaderProps) {
   return (
     <div className={cn('mb-6', className)}>
@@ -53,7 +56,7 @@ export function PageHeader({
 
       {/* Title row */}
       {/* On a phone the actions sit under the title and wrap, instead of squeezing it. */}
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
+      <div className={cn('flex flex-col gap-3', !actionsBelow && 'sm:flex-row sm:items-start sm:justify-between sm:gap-4')}>
         <div className="min-w-0">
           <h1 className="text-2xl font-semibold tracking-tight text-zinc-900 leading-tight break-words sm:truncate sm:text-[1.75rem]">
             {title}
@@ -66,7 +69,7 @@ export function PageHeader({
         </div>
 
         {actions && (
-          <div className="flex flex-wrap items-center gap-2 sm:flex-shrink-0 sm:justify-end">
+          <div className={cn('flex flex-wrap items-center gap-2', !actionsBelow && 'sm:flex-shrink-0 sm:justify-end')}>
             {actions}
           </div>
         )}

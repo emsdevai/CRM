@@ -3,7 +3,6 @@ import { notFound, redirect } from 'next/navigation'
 import {
   Building2,
   Calendar,
-  Download,
   FileText,
   Package,
   Phone,
@@ -27,7 +26,7 @@ import { getDocumentDefaults } from '@/lib/server/company'
 import { computeDocumentTotals, parseTerms } from '@/lib/document-totals'
 import { chargesFromRecord, resolveTaxChoice } from '@/lib/document-charges'
 import { DocumentTotalsBox } from '@/components/shared/document-charges'
-import { DocumentShare } from '@/components/shared/document-share'
+import { QuotationSendActions } from '@/components/quotations/quotation-send-actions'
 import { QuotationOwnerSelect } from '@/components/quotations/quotation-owner'
 import { quotationSharePath, whatsappNumber } from '@/lib/share-link'
 import { shareSecret } from '@/lib/server/share-secret'
@@ -109,20 +108,12 @@ export default async function QuotationDetailPage({ params }: PageProps) {
           { label: 'Quotations', href: '/quotations' },
           { label: `#${shortId}` },
         ]}
+        actionsBelow
         actions={
-          <div className="flex flex-wrap items-center justify-end gap-2">
-            <Link
-              href={`/api/quotations/${id}/pdf`}
-              target="_blank"
-              prefetch={false}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium border border-zinc-200 dark:border-zinc-700 rounded-lg hover:bg-zinc-50 dark:hover:bg-zinc-800 transition-colors text-zinc-700 dark:text-zinc-300"
-            >
-              <Download className="w-3.5 h-3.5" />
-              Download PDF
-            </Link>
-            <DocumentShare
-              kind="quotation"
-              documentUrl={`/api/quotations/${id}/pdf`}
+          <div className="flex flex-wrap items-center gap-2">
+            <QuotationSendActions
+              quotationId={id}
+              defaultView={defaults.gstView}
               sharePath={sharePath}
               whatsappTo={whatsappNumber(sharePhone)}
               customerName={recipient?.name ?? null}

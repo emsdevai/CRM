@@ -791,6 +791,10 @@ const sendOnWhatsapp = defineTool({
     .object({
       kind: z.enum(['quotation', 'invoice']),
       document: numberOrIdField('quotation_id / invoice_id', '3/26-27'),
+      gst: z
+        .enum(['included', 'extra', 'inclusive'])
+        .optional()
+        .describe('Quotations only, and only when the user asks for it: how GST is written. included = GST amounts shown, extra = "GST Extra", inclusive = "GST Inclusive" (GST already inside the prices).'),
     })
     .strict(),
   async run(ctx, input) {
@@ -802,7 +806,7 @@ const sendOnWhatsapp = defineTool({
 
     return {
       ready: true,
-      whatsapp_link: sendPath(input.kind, found.id),
+      whatsapp_link: sendPath(input.kind, found.id, input.gst ?? null),
       [input.kind]: target.number,
       customer: target.customerName,
       to: target.whatsappTo

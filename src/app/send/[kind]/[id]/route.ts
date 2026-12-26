@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { getSessionContext } from '@/lib/server/context'
-import { readSendTarget } from '@/lib/server/document-send'
+import { parseGstView, withGstView } from '@/lib/gst-view'
+import { readSendTarget, sendPath } from '@/lib/server/document-send'
 import { DEFAULT_QUOTATION_COMPANY } from '@/lib/documents/quotation-html'
 import { documentLinkMessage, whatsappChatUrl } from '@/lib/whatsapp'
 
@@ -28,10 +29,13 @@ export async function GET(
   const { kind, id } = await params
   if (kind !== 'quotation' && kind !== 'invoice') return plain('Not found.', 404)
 
+  // How GST is written on the quotation, when a way was chosen.
+  const gstView = kind === 'quotation' ? parseGstView(new URL(request.url).searchParams.get('gst')) : null
+
   const ctx = await getSessionContext()
   if (!ctx) {
     const login = new URL('/login', request.url)
-    login.searchParams.set('redirectTo', `/send/${kind}/${id}`)
+    login.searchParams.set('redirectTo', sendPath(kind, id, gstView))
     return NextResponse.redirect(login)
   }
 
@@ -44,7 +48,7 @@ export async function GET(
     customerName: target.customerName,
     number: target.number,
     companyName: DEFAULT_QUOTATION_COMPANY.name,
-    link: `${new URL(request.url).origin}${target.sharePath}`,
+    link: `${new URL(request.url).origin}${withGstView(target.sharePath, gstView)}`,
   })
 
   // With no usable number on record, WhatsApp asks which chat to send it to.

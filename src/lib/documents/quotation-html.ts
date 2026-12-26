@@ -5,12 +5,13 @@
 // QTY · RATE · DISCOUNT · TAXABLE · GST % · GST AMT · TOTAL, then CGST + SGST for
 // a sale inside the state or IGST for a sale to another state.
 //
-// Pure function: data in, a complete HTML page out. Its only import is the shared
-// totals arithmetic, so it can be rendered and checked outside the app. Every
+// Pure function: data in, a complete HTML page out. Its only imports are the
+// shared totals arithmetic and the GST views, so it can be rendered and checked outside the app. Every
 // dynamic value is HTML-escaped.
 // =============================================================================
 
 import { computeDocumentTotals } from '../document-totals'
+import { GST_VIEWS, gstInclusiveTerm, type GstView } from '../gst-view'
 
 export interface QuotationDocItem {
   name: string | null
@@ -70,7 +71,7 @@ export interface QuotationDocInput {
    * included — GST amounts are worked out and the last line is the Grand Total.
    * extra    — GST shown as "EXTRA" and the last line is the pre-GST Sub Total.
    */
-  gstMode: 'extra' | 'included'
+  gstMode: GstView
   /**
    * intra — buyer in the seller's own state: CGST + SGST, half the rate each.
    * inter — buyer in another state: IGST at the full rate.
@@ -80,6 +81,8 @@ export interface QuotationDocInput {
   taxTypeAssumed?: boolean
   /** Open the browser's print dialog as soon as the page has loaded. */
   autoPrint?: boolean
+  /** Shown inside the quotation page's preview: the sheet alone, without the toolbar. */
+  preview?: boolean
   /** Content-Security-Policy nonce for the page's one inline script. */
   nonce?: string
   /**
@@ -217,6 +220,10 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
     gstPct: input.extraChargesGstPct,
   })
   const extra = input.gstMode === 'extra'
+  // Inclusive: every price is printed with its GST already in it, so the lines
+  // still add up to the same Grand Total as when the GST is shown separately.
+  const inclusive = input.gstMode === 'inclusive'
+  const withGst = (amount: number, gstPct: number) => (inclusive ? amount * (1 + gstPct / 100) : amount)
   const interState = input.taxType === 'inter'
   const fullRate = totals.uniformGstPct !== null ? ` ${pct(totals.uniformGstPct)}%` : ''
   const halfRate = totals.uniformGstPct !== null ? ` ${pct(totals.uniformGstPct / 2)}%` : ''
@@ -252,11 +259,11 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
           </td>
           <td class="c-hsn">${item.hsn ? escapeHtml(item.hsn) : '—'}</td>
           <td class="c-qty">${escapeHtml(String(qty).padStart(2, '0'))}</td>
-          <td class="c-num">${money(rate)}</td>
-          <td class="c-num">${discount > 0 ? `${money(discount)}<div class="less">(${pct(discountPct)}%)</div>` : '—'}</td>
+          <td class="c-num">${money(withGst(rate, gstPct))}</td>
+          <td class="c-num">${discount > 0 ? `${money(withGst(discount, gstPct))}<div class="less">(${pct(discountPct)}%)</div>` : '—'}</td>
           <td class="c-num">${money(taxable)}</td>
           <td class="c-pct">${pct(gstPct)}%</td>
-          <td class="c-num">${extra ? 'Extra' : money(gstAmount)}</td>
+          <td class="c-num">${extra ? 'Extra' : inclusive && gstAmount > 0 ? 'Inclusive' : money(gstAmount)}</td>
           <td class="c-num c-total">${money(extra ? taxable : taxable + gstAmount)}</td>
         </tr>`
     })
@@ -272,29 +279,35 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
       ].filter((line): line is string => Boolean(line && line.trim()))
     : []
 
-  // "GST Extra" is only true when GST is not already worked into the figures.
-  const terms = (extra ? input.terms : input.terms.filter((term) => !/^\s*gst\s+extra/i.test(term)))
-    .map((term) => term.trim())
+  // The terms are printed as written; only an inclusive quotation cannot say "GST Extra".
+  const terms = input.terms
+    .map((term) => (inclusive ? gstInclusiveTerm(term) : term).trim())
     .filter(Boolean)
 
-  const taxValue = (amount: number) => (extra ? 'EXTRA' : money(amount))
+  const taxValue = (amount: number) => (extra ? 'EXTRA' : inclusive && amount > 0 ? 'INCLUSIVE' : money(amount))
   const taxRows = interState
     ? `<tr><td>IGST${fullRate}</td><td>${taxValue(totals.gst)}</td></tr>`
     : `<tr><td>CGST${halfRate}</td><td>${taxValue(totals.gst / 2)}</td></tr>
         <tr><td>SGST${halfRate}</td><td>${taxValue(totals.gst / 2)}</td></tr>`
 
+  const extraCharges = withGst(totals.extraCharges, totals.extraChargesGstPct)
+  const itemsTotal = inclusive ? totals.grandTotal - totals.freight - extraCharges : totals.total
+  const gross = inclusive
+    ? input.items.reduce((sum, item) => sum + withGst((item.qty ?? 0) * (item.unit_price ?? 0), item.gst_pct ?? 0), 0)
+    : totals.gross
+
   const totalsRows = `
         ${
           totals.discount > 0
-            ? `<tr><td>Amount</td><td>${money(totals.gross)}</td></tr>
-        <tr><td>Discount</td><td>- ${money(totals.discount)}</td></tr>`
+            ? `<tr><td>Amount</td><td>${money(gross)}</td></tr>
+        <tr><td>Discount</td><td>- ${money(gross - itemsTotal)}</td></tr>`
             : ''
         }
-        <tr><td>Total</td><td>${money(totals.total)}</td></tr>
+        <tr><td>Total</td><td>${money(itemsTotal)}</td></tr>
         ${
           totals.extraCharges > 0
-            ? `<tr><td>Extra Charges${!extra && totals.extraChargesGstPct === 0 ? ' <span class="aside">(no GST)</span>' : ''}</td><td>${money(totals.extraCharges)}</td></tr>
-        ${extra ? '' : `<tr class="sub"><td>Sub Total</td><td>${money(totals.taxable)}</td></tr>`}`
+            ? `<tr><td>Extra Charges${!extra && totals.extraChargesGstPct === 0 ? ' <span class="aside">(no GST)</span>' : ''}</td><td>${money(extraCharges)}</td></tr>
+        ${extra ? '' : `<tr class="sub"><td>Sub Total</td><td>${money(itemsTotal + extraCharges)}</td></tr>`}`
             : ''
         }
         ${taxRows}
@@ -302,7 +315,7 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
         <tr class="final"><td>${extra ? 'Sub Total' : 'Grand Total'}</td><td>${money(extra ? totals.subTotal : totals.grandTotal)}</td></tr>`
 
   // Toolbar links keep the other choice as it is.
-  const link = (gst: 'extra' | 'included', tax: 'intra' | 'inter') =>
+  const link = (gst: GstView, tax: 'intra' | 'inter') =>
     `?gst=${gst}&amp;tax=${tax === 'inter' ? 'igst' : 'cgst-sgst'}`
   const currentTax = interState ? 'inter' : 'intra'
 
@@ -353,6 +366,8 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
       font: inherit; font-weight: 600; color: #fff; background: #3a3a41; border: 0;
       border-radius: 8px; padding: 7px 14px; cursor: pointer; text-decoration: none;
     }
+    .toolbar .views { display: inline-flex; flex-wrap: wrap; gap: 2px; padding: 2px; background: #3a3a41; border-radius: 10px; }
+    .toolbar .views a.on { background: #fff; color: #1f1f23; }
     .toolbar .primary { background: var(--brand); }
     .toolbar .hint { color: #b9b9c2; font-weight: 400; }
 
@@ -470,14 +485,19 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
 </head>
 <body>
   ${
-    input.customerView
+    input.preview
+      ? ''
+      : input.customerView
       ? `<div class="toolbar">
     <a class="primary" href="${escapeHtml(input.customerView.pdfHref)}">Download PDF</a>
     <button type="button" id="print-button">Print</button>
   </div>`
       : `<div class="toolbar">
     <button type="button" class="primary" id="print-button">Print / Save as PDF</button>
-    <a href="${link(extra ? 'included' : 'extra', currentTax)}">${extra ? 'Show GST amounts' : 'Show GST as EXTRA'}</a>
+    <span class="views">${GST_VIEWS.map(
+        (view) =>
+          `<a href="${link(view.value, currentTax)}"${view.value === input.gstMode ? ' class="on" aria-current="true"' : ''}>${view.toolbar}</a>`,
+      ).join('')}</span>
     <a href="${link(input.gstMode, interState ? 'intra' : 'inter')}">${interState ? 'Switch to CGST + SGST' : 'Switch to IGST'}</a>
     ${input.taxTypeAssumed ? '<span class="hint">Customer state not on record — assumed same state.</span>' : ''}
     <span class="hint">In the print dialog choose A4 and turn on “Background graphics”.</span>
@@ -567,7 +587,7 @@ export function renderQuotationHtml(input: QuotationDocInput): string {
     </div>
   </div>
   <script${input.nonce ? ` nonce="${escapeHtml(input.nonce)}"` : ''}>
-    document.getElementById('print-button').addEventListener('click', function () { window.print() })
+    ${input.preview ? '' : "document.getElementById('print-button').addEventListener('click', function () { window.print() })"}
     // On a phone the A4 sheet is wider than the screen: shrink it to fit, like a PDF
     // viewer does (pinch to zoom in). Printing and the saved PDF are not affected.
     function fitSheet() {

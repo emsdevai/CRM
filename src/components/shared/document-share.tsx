@@ -44,6 +44,8 @@ interface Props {
   /** The quotation or invoice number as printed on it. */
   number: string
   companyName: string
+  /** Which version of the document goes out, shown in the dialog ("GST inclusive"). */
+  viewLabel?: string
 }
 
 type PdfState =
@@ -55,7 +57,7 @@ function formatSize(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / 1024 / 1024).toFixed(1)} MB` : `${Math.max(1, Math.round(bytes / 1024))} KB`
 }
 
-export function DocumentShare({ kind, documentUrl, sharePath, whatsappTo, customerName, number: documentNo, companyName }: Props) {
+export function DocumentShare({ kind, documentUrl, sharePath, whatsappTo, customerName, number: documentNo, companyName, viewLabel }: Props) {
   const word = kind // "quotation" / "invoice", as written in the texts below
   const Word = kind === 'invoice' ? 'Invoice' : 'Quotation'
   const [open, setOpen] = useState(false)
@@ -171,6 +173,11 @@ export function DocumentShare({ kind, documentUrl, sharePath, whatsappTo, custom
               <Dialog.Title className="text-base font-semibold text-zinc-900">Send {word} {documentNo}</Dialog.Title>
               <Dialog.Description className="mt-0.5 text-sm text-zinc-500">
                 {customerName ? `To ${customerName}. ` : ''}The customer needs no login.
+                {viewLabel && (
+                  <>
+                    {' '}Sending: <strong className="font-semibold text-zinc-700">{viewLabel}</strong>.
+                  </>
+                )}
               </Dialog.Description>
             </div>
             <Dialog.Close className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100 hover:text-zinc-700" aria-label="Close">

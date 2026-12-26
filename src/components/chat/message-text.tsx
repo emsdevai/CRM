@@ -19,7 +19,7 @@ function isInternalPath(href: string): boolean {
   return /^\/(?!\/)[A-Za-z0-9\-._~/?#=&%]*$/.test(href)
 }
 
-const WHATSAPP_SEND_PATH = /^\/send\/(quotation|invoice)\/[0-9a-f-]{36}$/i
+const WHATSAPP_SEND_PATH = /^\/send\/(quotation|invoice)\/[0-9a-f-]{36}(?:\?gst=[a-z]+)?$/i
 
 function renderInline(text: string, onNavigate?: () => void): ReactNode[] {
   return text.split(INLINE).map((part, index) => {

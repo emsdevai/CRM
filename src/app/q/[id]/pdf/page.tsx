@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { notFound } from 'next/navigation'
 import { quotationSharePath, readQuotationShare } from '@/lib/share-link'
+import { parseGstView, withGstView } from '@/lib/gst-view'
 import { shareSecret } from '@/lib/server/share-secret'
 import { CustomerPdf } from '@/components/quotations/customer-pdf'
 
@@ -18,12 +19,12 @@ export default async function CustomerQuotationPdfPage({
   searchParams,
 }: {
   params: Promise<{ id: string }>
-  searchParams: Promise<{ t?: string | string[] }>
+  searchParams: Promise<{ t?: string | string[]; gst?: string | string[] }>
 }) {
-  const [{ id: segment }, { t }] = await Promise.all([params, searchParams])
+  const [{ id: segment }, { t, gst }] = await Promise.all([params, searchParams])
   const secret = shareSecret()
   const id = readQuotationShare(segment, typeof t === 'string' ? t : null, secret)
   if (!id) notFound()
 
-  return <CustomerPdf documentPath={quotationSharePath(id, secret)} />
+  return <CustomerPdf documentPath={withGstView(quotationSharePath(id, secret), parseGstView(gst))} />
 }

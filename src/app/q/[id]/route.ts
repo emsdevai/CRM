@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { createServerClient } from '@supabase/ssr'
 import { quotationSharePath, quotationSharePdfPath, readQuotationShare } from '@/lib/share-link'
+import { parseGstView, withGstView } from '@/lib/gst-view'
 import { shareSecret } from '@/lib/server/share-secret'
 import { quotationDocumentHeaders, renderQuotationDocument } from '@/lib/server/quotation-document'
 
@@ -35,14 +36,17 @@ export async function GET(
     auth: { autoRefreshToken: false, persistSession: false },
   })
 
-  // Customers get the quotation as saved: only "print" is honoured from the link.
+  // Customers get the quotation as saved. The link only carries how GST is written
+  // on it (chosen when it was sent; the figures behind it are the same) and "print".
   const options = new URLSearchParams()
+  const gstView = parseGstView(url.searchParams.get('gst'))
+  if (gstView) options.set('gst', gstView)
   if (url.searchParams.get('print') === '1') options.set('print', '1')
 
   const document = await renderQuotationDocument(service, id, options, {
-    pdfHref: quotationSharePdfPath(id, secret),
+    pdfHref: withGstView(quotationSharePdfPath(id, secret), gstView),
     // Used by WhatsApp for the preview card it shows above the link.
-    pageUrl: `${url.origin}${quotationSharePath(id, secret)}`,
+    pageUrl: `${url.origin}${withGstView(quotationSharePath(id, secret), gstView)}`,
     imageUrl: `${url.origin}/brand/jangid-logo.png`,
   })
   if (!document) return notFound()

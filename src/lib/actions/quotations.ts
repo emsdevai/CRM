@@ -103,7 +103,7 @@ export async function uploadQuotationItemImage(
 /** Standard terms and the company GSTIN, for the new-quotation form. */
 export async function getQuotationDefaults(): Promise<DocumentDefaults> {
   const { data: { user } } = await getRequestUser()
-  if (!user) return { standardTerms: '', sellerGstin: '' }
+  if (!user) return { standardTerms: '', sellerGstin: '', gstView: 'included' }
   return getDocumentDefaults()
 }
 

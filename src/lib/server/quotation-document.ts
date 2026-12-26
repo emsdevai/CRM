@@ -14,6 +14,7 @@ import {
 import { quotationDay, quotationLabel } from "@/lib/quotation";
 import { documentImage } from "@/lib/utils/document-image";
 import { resolveGstSupply } from "@/lib/gst";
+import { resolveGstView } from "@/lib/gst-view";
 import { normalizeTaxType, parseTerms } from "@/lib/document-totals";
 
 type Row = Record<string, any>;
@@ -32,7 +33,7 @@ export interface QuotationDocument {
 
 /**
  * Null when the quotation does not exist or `supabase` may not read it.
- * `searchParams` carries the view options (?gst=, ?tax=, ?print=1).
+ * `searchParams` carries the view options (?gst=, ?tax=, ?print=1, ?preview=1).
  * `customerView` is given by the customer's share link only (see quotation-html).
  */
 export async function renderQuotationDocument(
@@ -102,15 +103,8 @@ export async function renderQuotationDocument(
 
   const url = { searchParams };
 
-  // GST amounts are worked out by default; "?gst=extra" (or the company setting)
-  // shows them as EXTRA, the way the company's hand-made quotations do.
-  const gstParam = url.searchParams.get("gst");
-  const gstMode =
-    gstParam === "extra" || gstParam === "included"
-      ? gstParam
-      : text(settings.quotation_gst_mode) === "extra"
-        ? "extra"
-        : "included";
+  // How GST is written: "?gst=", else the company setting, else in rupees.
+  const gstMode = resolveGstView(url.searchParams.get("gst"), text(settings.quotation_gst_mode));
 
   // CGST + SGST inside the company's own state, IGST to any other state. The
   // buyer's state comes from their GSTIN, else from the state in their address.
@@ -174,6 +168,7 @@ export async function renderQuotationDocument(
       taxParam !== "igst" &&
       taxParam !== "cgst-sgst",
     autoPrint: url.searchParams.get("print") === "1",
+    preview: url.searchParams.get("preview") === "1",
     nonce,
     customerView,
   });
