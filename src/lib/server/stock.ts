@@ -5,6 +5,7 @@ import type { createClient } from '@/lib/supabase/server'
 import { isMissingColumnError } from '@/lib/server/context'
 import {
   carryTaken,
+  deletedProductError,
   findShortfalls,
   holdsStock,
   unitsTaken,
@@ -316,4 +317,20 @@ export async function findStockShortfalls(
   const { data, error } = await supabase.from('products').select('id, name, stock, type').in('id', ids)
   if (error) throw new Error(`Could not check stock: ${error.message}`)
   return findShortfalls((data ?? []) as ShortfallProduct[], lines, alreadyHeld)
+}
+
+/**
+ * An error when a line's product has been deleted, else null. Run before anything
+ * is written: the header is saved, and old lines removed, before the new lines go
+ * in. Throws if the products cannot be read.
+ */
+export async function findDeletedProducts(
+  supabase: Db,
+  lines: { product_id?: string | null; name?: string | null }[],
+): Promise<string | null> {
+  const ids = [...new Set(lines.map((line) => line.product_id).filter((id): id is string => !!id))]
+  if (ids.length === 0) return null
+  const { data, error } = await supabase.from('products').select('id').in('id', ids)
+  if (error) throw new Error(`Could not check the products: ${error.message}`)
+  return deletedProductError(lines, (data ?? []).map((product) => product.id as string))
 }

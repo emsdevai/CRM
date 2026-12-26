@@ -24,7 +24,7 @@ import {
 import { nextCompanyInvoiceSequence } from '@/lib/server/invoice-number'
 import { formatInvoiceNo, nextInvoiceSequence } from '@/lib/invoice-number'
 import { todayIST } from '@/lib/utils/dates'
-import { findStockShortfalls, releaseQuotationHold, saleDb, shortfallMessage, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
+import { findDeletedProducts, findStockShortfalls, releaseQuotationHold, saleDb, shortfallMessage, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
 import { holdsStock } from '@/lib/stock'
 import { getDocumentDefaults, type DocumentDefaults } from '@/lib/server/company'
 import { getStaffDirectory } from '@/lib/server/staff-directory'
@@ -515,6 +515,9 @@ export async function createQuotation(input: {
     const badLine = invalidLine(input.items)
     if (badLine) return { data: null, error: badLine }
 
+    const deleted = await findDeletedProducts(supabase, input.items)
+    if (deleted) return { data: null, error: deleted }
+
     const shortfalls = await findStockShortfalls(supabase, input.items)
     if (shortfalls.length > 0) return { data: null, error: shortfallMessage(shortfalls) }
 
@@ -605,7 +608,12 @@ export async function createQuotation(input: {
       .from('quotation_items')
       .insert(itemRows)
 
-    if (itemsError) return { data: null, error: itemsError.message }
+    if (itemsError) {
+      // Do not leave an empty quotation behind. Only an admin may delete one, so the server does it.
+      const { error: undoError } = await saleDb(supabase).from('quotations').delete().eq('id', quotation.id)
+      if (undoError) console.error('createQuotation: empty quotation left behind', quotation.id, undoError.message)
+      return { data: null, error: itemsError.message }
+    }
 
     // A quotation that goes out as Sent holds its stock from now on.
     await syncQuotationHold(supabase, quotation.id)
@@ -1278,6 +1286,9 @@ export async function updateQuotationFull(
     if (input.items.length === 0) return { error: 'Add at least one item' }
     const badLine = invalidLine(input.items)
     if (badLine) return { error: badLine }
+
+    const deleted = await findDeletedProducts(supabase, input.items)
+    if (deleted) return { error: deleted }
 
     // Moving the quotation onto another lead needs the right to change that lead.
     if (input.lead_id && input.lead_id !== (quotation as { lead_id?: string | null }).lead_id) {

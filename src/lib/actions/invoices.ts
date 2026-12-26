@@ -5,7 +5,7 @@ import { revalidatePath } from 'next/cache'
 import type { Invoice, InvoiceWithItems, PaymentStatus } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser, isMissingColumnError } from '@/lib/server/context'
 import { computeDocumentTotals, documentExtraColumns, EXTRAS_SETUP_MESSAGE } from '@/lib/document-totals'
-import { findStockShortfalls, keepStockForInvoice, readInvoiceStockLines, returnStock, saleDb, shortfallMessage, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
+import { findDeletedProducts, findStockShortfalls, keepStockForInvoice, readInvoiceStockLines, returnStock, saleDb, shortfallMessage, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
 import { sameQuantities, unitsAlreadySold } from '@/lib/stock'
 import { invoiceDiscountError, type DiscountLine } from '@/lib/quotation-rules'
 import { getDiscountRule } from '@/lib/actions/quotations'
@@ -199,6 +199,9 @@ export async function updateInvoiceFull(
 
     // All authenticated users can update invoice details; only admin can delete
     if (!profile) return { error: 'Unauthorized' }
+
+    const deleted = await findDeletedProducts(supabase, input.items)
+    if (deleted) return { error: deleted }
 
     // Recalculate totals
     const calculated = input.items.map((item) => {

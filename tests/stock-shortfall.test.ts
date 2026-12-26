@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findShortfalls, shortfallMessage, unitsAlreadySold, type ShortfallProduct } from '../src/lib/stock'
+import { deletedProductError, findShortfalls, shortfallMessage, unitsAlreadySold, type ShortfallProduct } from '../src/lib/stock'
 
 const products: ShortfallProduct[] = [
   { id: 'a', name: 'Chair', stock: 5, type: 'existing' },
@@ -72,4 +72,18 @@ test('an invoice that took less stock than it sold can be saved again', () => {
 test('adding units to that invoice, or another product, still needs stock', () => {
   assert.equal(findShortfalls(products, [{ product_id: 'b', qty: 4 }], soldShort).length, 1)
   assert.equal(findShortfalls(products, [{ product_id: 'a', qty: 6 }], soldShort).length, 1)
+})
+
+test('a line whose product was deleted is named, with what to do', () => {
+  const lines = [{ product_id: 'a', name: 'Chair' }, { product_id: 'gone', name: 'Old Desk' }, { product_id: 'gone', name: 'Old Desk' }]
+  assert.match(deletedProductError(lines, ['a']) ?? '', /^Old Desk is no longer in the inventory\. Remove it/)
+  assert.match(
+    deletedProductError([...lines, { product_id: 'gone2', name: ' ' }], ['a']) ?? '',
+    /inventory: Old Desk, An item\. Remove them/,
+  )
+})
+
+test('products that exist and custom items without a product can be saved', () => {
+  assert.equal(deletedProductError([{ product_id: 'a', name: 'Chair' }, { product_id: null, name: 'Fitting' }], ['a']), null)
+  assert.equal(deletedProductError([], []), null)
 })

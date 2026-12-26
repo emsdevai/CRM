@@ -162,3 +162,21 @@ export function shortfallMessage(shortfalls: StockShortfall[]): string {
   )
   return `Not enough stock — ${parts.join('; ')}. Add stock or reduce the quantity.`
 }
+
+/**
+ * An error naming the lines whose product has been deleted from the inventory,
+ * else null. An unfinished quotation is kept on the device for days, so it can
+ * still list a product that is gone; the database refuses to save such a line.
+ */
+export function deletedProductError(
+  lines: { product_id?: string | null; name?: string | null }[],
+  existingIds: Iterable<string>,
+): string | null {
+  const existing = new Set(existingIds)
+  const gone = lines.filter((line) => line.product_id && !existing.has(line.product_id))
+  if (gone.length === 0) return null
+  const names = [...new Set(gone.map((line) => line.name?.trim() || 'An item'))]
+  return names.length === 1
+    ? `${names[0]} is no longer in the inventory. Remove it from the list, then add it again or use a custom item.`
+    : `These are no longer in the inventory: ${names.join(', ')}. Remove them from the list, then add them again or use custom items.`
+}
