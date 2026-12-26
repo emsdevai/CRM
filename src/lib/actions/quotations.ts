@@ -413,6 +413,21 @@ export async function getDiscountRule(role: string) {
   return data ?? { min_pct: 0, max_pct: fallback, requires_approval_above: fallback }
 }
 
+/**
+ * The catalogue price of a custom item that is really a catalogue product, else
+ * null. Only for the warning on the form: the save checks again.
+ */
+export async function getCustomItemCataloguePrice(name: string): Promise<number | null> {
+  try {
+    const { supabase, user } = await getCurrentUserProfile()
+    if (!user) return null
+    const [line] = await withCataloguePrices(supabase, [{ name }])
+    return line.catalogue_price
+  } catch {
+    return null
+  }
+}
+
 /** Who a request for approval is addressed to. Admins see every request, whoever it names. */
 async function findApprover(
   supabase: Awaited<ReturnType<typeof createClient>>,
@@ -432,7 +447,7 @@ async function readStageChange(id: string) {
 
   const { data: quotation } = await supabase
     .from('quotations')
-    .select('created_by, stage, lead_id, grand_total, items:quotation_items(product_id, name, qty, unit_price, discount_pct)')
+    .select('created_by, stage, lead_id, grand_total, items:quotation_items(product_id, name, sku, qty, unit_price, discount_pct)')
     .eq('id', id)
     .maybeSingle()
   if (!quotation) return { error: 'Quotation not found' }

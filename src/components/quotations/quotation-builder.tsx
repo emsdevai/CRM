@@ -36,6 +36,7 @@ import {
   getQuotationDefaults,
   uploadQuotationItemImage,
   type QuotationItemInput,
+  getCustomItemCataloguePrice,
 } from '@/lib/actions/quotations'
 import { computeDocumentTotals } from '@/lib/document-totals'
 import { compressImage } from '@/lib/utils/compress-image'
@@ -821,11 +822,17 @@ export default function QuotationBuilder({
   const addCustomItem = useCallback((
     data: Pick<QuoteItem, 'name' | 'description' | 'image_url' | 'unit_price' | 'qty' | 'discount_pct' | 'gst_pct'>,
   ) => {
-    setItems((prev) => [
-      ...prev,
-      buildQuoteItem({ ...data, is_custom: true, product_id: null, sku: '' }),
-    ])
+    const item = buildQuoteItem({ ...data, is_custom: true, product_id: null, sku: '' })
+    setItems((prev) => [...prev, item])
     setShowCustomForm(false)
+    // A catalogue product typed in by hand is held to its catalogue price.
+    void getCustomItemCataloguePrice(data.name)
+      .then((price) => {
+        if (!price) return
+        setItems((prev) => prev.map((i) => (i.id === item.id ? { ...i, catalogue_price: price } : i)))
+        toast.info(`"${data.name}" is in the catalogue at ${formatCurrency(price)}. A lower price counts as discount.`)
+      })
+      .catch(() => { /* only a warning: the save checks it again */ })
   }, [])
 
   const updateItem = useCallback(

@@ -19,10 +19,11 @@ export interface Actor {
 export interface DiscountLine {
   product_id?: string | null
   name?: string | null
+  sku?: string | null
   qty: number
   unit_price: number
   discount_pct: number
-  /** The product's price in the catalogue; empty for a custom item, which has none. */
+  /** The product's price in the catalogue; empty for a custom item that is not in it. */
   catalogue_price?: number | null
 }
 
