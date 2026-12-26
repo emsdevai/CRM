@@ -17,6 +17,7 @@ import type {
   StoreSettings,
 } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
+import { isLateClockIn, todayIST } from '@/lib/utils/dates'
 
 // ---------------------------------------------------------------------------
 // Service client (bypasses RLS)
@@ -566,7 +567,7 @@ export async function getTodayAttendance(): Promise<{ data: AttendanceRecord | n
   try {
     const { user } = await getCurrentUser()
     const service = createServiceClient()
-    const today = new Date().toISOString().slice(0, 10)
+    const today = todayIST()
 
     const { data, error } = await service
       .from('attendance_records')
@@ -587,7 +588,7 @@ export async function clockIn(): Promise<{ error: string | null }> {
     const { user } = await getCurrentUser()
     const service = createServiceClient()
     const now = new Date()
-    const today = now.toISOString().slice(0, 10)
+    const today = todayIST(now)
 
     // Check if on approved leave today
     const { data: onLeave } = await service
@@ -613,12 +614,9 @@ export async function clockIn(): Promise<{ error: string | null }> {
 
     if (existing?.check_in) return { error: 'Already clocked in today' }
 
-    // Determine status: Late if after configured clock_in_time (default 09:30)
+    // Late if after the configured clock_in_time, in India time (the server runs in UTC)
     const { data: settings } = await service.from('store_settings').select('clock_in_time').eq('id', 1).single()
-    const [lateHour, lateMins] = ((settings?.clock_in_time as string | null) ?? '09:30').split(':').map(Number)
-    const hours = now.getHours()
-    const mins = now.getMinutes()
-    const isLate = hours > lateHour || (hours === lateHour && mins > lateMins)
+    const isLate = isLateClockIn(now, settings?.clock_in_time as string | null | undefined)
 
     if (existing) {
       await service.from('attendance_records').update({
@@ -647,7 +645,7 @@ export async function clockOut(): Promise<{ error: string | null }> {
     const { user } = await getCurrentUser()
     const service = createServiceClient()
     const now = new Date()
-    const today = now.toISOString().slice(0, 10)
+    const today = todayIST(now)
 
     const { data: record } = await service
       .from('attendance_records')
@@ -765,7 +763,7 @@ export async function getAllEmployeesTodayAttendance(): Promise<{
     if (!isAdminOrManager(profile)) throw new Error('Access denied')
 
     const service = createServiceClient()
-    const today = new Date().toISOString().slice(0, 10)
+    const today = todayIST()
 
     const [{ data: employees }, { data: records }] = await Promise.all([
       service.from('profiles').select('id, name, email, role').order('name'),

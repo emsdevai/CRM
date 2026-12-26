@@ -27,6 +27,17 @@ import { todayIST } from '@/lib/utils/dates'
 import { findStockShortfalls, releaseQuotationHold, saleDb, shortfallMessage, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
 import { holdsStock } from '@/lib/stock'
 import { getDocumentDefaults, type DocumentDefaults } from '@/lib/server/company'
+import { getStaffDirectory } from '@/lib/server/staff-directory'
+import {
+  approvalLevel,
+  decideStageChange,
+  highestDiscount,
+  invalidDiscount,
+  needsApproval,
+  stageAfterEdit,
+  type DiscountLine,
+  type StageAction,
+} from '@/lib/quotation-rules'
 
 // ---------------------------------------------------------------------------
 // Photo for a custom item (a picture the customer sent, or one taken on the spot)
@@ -397,8 +408,44 @@ export async function getDiscountRule(role: string) {
     .select('*')
     .eq('role', role)
     .single()
-  return data ?? { min_pct: 0, max_pct: role === 'admin' ? 100 : role === 'manager' ? 15 : 10, requires_approval_above: 100 }
+  const fallback = role === 'admin' ? 100 : role === 'manager' ? 15 : 10
+  return data ?? { min_pct: 0, max_pct: fallback, requires_approval_above: fallback }
 }
+
+/** Who a request for approval is addressed to. Admins see every request, whoever it names. */
+async function findApprover(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  role: string,
+  managerId: string | null | undefined,
+  maxDiscount: number,
+): Promise<string | null> {
+  if (managerId && approvalLevel(role, managerId, maxDiscount) === 'manager') return managerId
+  const staff = await getStaffDirectory(supabase)
+  return staff.find((person) => person.role === 'admin')?.id ?? null
+}
+
+/** Everything decideStageChange needs to know about a quotation and the person changing it. */
+async function readStageChange(id: string) {
+  const { supabase, user, profile } = await getCurrentUserProfile()
+  if (!user || !profile) return { error: 'Unauthorized' }
+
+  const { data: quotation } = await supabase
+    .from('quotations')
+    .select('created_by, stage, lead_id, grand_total, items:quotation_items(discount_pct)')
+    .eq('id', id)
+    .maybeSingle()
+  if (!quotation) return { error: 'Quotation not found' }
+
+  return {
+    supabase,
+    profile,
+    quotation,
+    maxDiscount: highestDiscount((quotation.items ?? []) as { discount_pct: number | null }[]),
+    actor: { id: user.id, role: profile.role as string, rule: await getDiscountRule(profile.role) },
+  }
+}
+
+const STAGE_CHANGED = 'This quotation changed while you were looking at it. Refresh and try again.'
 
 // ---------------------------------------------------------------------------
 // CREATE
@@ -449,6 +496,9 @@ export async function createQuotation(input: {
       if (!allowed.ok) return { data: null, error: allowed.error }
     }
 
+    const badDiscount = invalidDiscount(input.items)
+    if (badDiscount) return { data: null, error: badDiscount }
+
     const shortfalls = await findStockShortfalls(supabase, input.items)
     if (shortfalls.length > 0) return { data: null, error: shortfallMessage(shortfalls) }
 
@@ -476,34 +526,14 @@ export async function createQuotation(input: {
     const extras = documentExtraColumns(input, docTotals)
 
     // Determine if approval is needed
-    const maxDiscount = Math.max(...input.items.map((i) => i.discount_pct), 0)
+    const maxDiscount = highestDiscount(input.items)
     const rule = await getDiscountRule(role)
     let stage: QuotationStage = input.asDraft ? 'Draft' : 'Sent'
     let approval_required_from: string | null = null
 
-    if (!input.asDraft && role !== 'admin' && maxDiscount > rule.requires_approval_above) {
+    if (!input.asDraft && needsApproval({ role, rule }, maxDiscount)) {
       stage = 'Pending Approval'
-      if (role === 'salesperson' && maxDiscount <= 15) {
-        // Find manager
-        if (profile?.manager_id) {
-          approval_required_from = profile.manager_id
-        } else {
-          const { data: mgrs } = await supabase
-            .from('profiles')
-            .select('id')
-            .eq('role', 'manager')
-            .limit(1)
-          approval_required_from = mgrs?.[0]?.id ?? null
-        }
-      } else {
-        // Needs admin
-        const { data: admins } = await supabase
-          .from('profiles')
-          .select('id')
-          .eq('role', 'admin')
-          .limit(1)
-        approval_required_from = admins?.[0]?.id ?? null
-      }
+      approval_required_from = await findApprover(supabase, role, profile?.manager_id, maxDiscount)
     }
 
     // Insert quotation
@@ -598,43 +628,39 @@ export async function approveQuotation(
   id: string,
 ): Promise<{ error: string | null }> {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await getRequestUser()
-    if (!user) return { error: 'Unauthorized' }
+    const change = await readStageChange(id)
+    if (change.error !== undefined) return { error: change.error }
+    const { supabase, quotation, actor, maxDiscount } = change
 
-    const { profile: profile } = await getCurrentUserProfile()
+    const decision = decideStageChange({
+      action: 'approve', stage: quotation.stage, createdBy: quotation.created_by, maxDiscount, actor,
+    })
+    if (decision.error !== undefined) return { error: decision.error }
 
-    if (!profile || profile.role === 'salesperson') {
-      return { error: 'Insufficient permissions' }
-    }
-
-    const { data: quotation } = await supabase
-      .from('quotations')
-      .select('lead_id, grand_total')
-      .eq('id', id)
-      .single()
-
-    const { error } = await supabase
+    const { data: updated, error } = await supabase
       .from('quotations')
       .update({
-        stage: 'Sent',
-        approved_by: user.id,
+        stage: decision.to,
+        approved_by: actor.id,
         approval_required_from: null,
       })
       .eq('id', id)
+      .eq('stage', quotation.stage)
+      .select('id')
 
     if (error) return { error: error.message }
+    if (!updated || updated.length === 0) return { error: STAGE_CHANGED }
 
     // Approved means sent: its stock is held from here.
     await syncQuotationHold(supabase, id)
     revalidatePath('/inventory')
 
-    if (quotation?.lead_id) {
+    if (quotation.lead_id) {
       await supabase.from('lead_activities').insert({
         lead_id: quotation.lead_id,
         type: 'approval',
         text: `Quotation approved — ₹${Math.round(quotation.grand_total ?? 0).toLocaleString('en-IN')}`,
-        by: user.id,
+        by: actor.id,
       })
     }
 
@@ -651,42 +677,38 @@ export async function rejectQuotation(
   reason: string,
 ): Promise<{ error: string | null }> {
   try {
-    const supabase = await createClient()
-    const { data: { user } } = await getRequestUser()
-    if (!user) return { error: 'Unauthorized' }
+    const change = await readStageChange(id)
+    if (change.error !== undefined) return { error: change.error }
+    const { supabase, quotation, actor, maxDiscount } = change
 
-    const { profile: profile } = await getCurrentUserProfile()
+    const decision = decideStageChange({
+      action: 'reject', stage: quotation.stage, createdBy: quotation.created_by, maxDiscount, actor,
+    })
+    if (decision.error !== undefined) return { error: decision.error }
 
-    if (!profile || profile.role === 'salesperson') {
-      return { error: 'Insufficient permissions' }
-    }
-
-    const { data: quotation } = await supabase
-      .from('quotations')
-      .select('lead_id')
-      .eq('id', id)
-      .single()
-
-    const { error } = await supabase
+    const { data: updated, error } = await supabase
       .from('quotations')
       .update({
-        stage: 'Rejected',
-        rejected_by: user.id,
+        stage: decision.to,
+        rejected_by: actor.id,
         reject_reason: reason,
       })
       .eq('id', id)
+      .eq('stage', quotation.stage)
+      .select('id')
 
     if (error) return { error: error.message }
+    if (!updated || updated.length === 0) return { error: STAGE_CHANGED }
 
     await syncQuotationHold(supabase, id) // a rejected quotation holds nothing
     revalidatePath('/inventory')
 
-    if (quotation?.lead_id) {
+    if (quotation.lead_id) {
       await supabase.from('lead_activities').insert({
         lead_id: quotation.lead_id,
         type: 'approval',
         text: `Quotation rejected — ${reason || 'No reason given'}`,
-        by: user.id,
+        by: actor.id,
       })
     }
 
@@ -1046,18 +1068,41 @@ export async function deleteQuotation(id: string): Promise<{ error: string | nul
   }
 }
 
+/**
+ * Sends a Draft or submits it for approval. Approving, rejecting, cancelling and
+ * converting have their own actions.
+ */
 export async function updateQuotationStage(
   id: string,
   stage: QuotationStage,
 ): Promise<{ error: string | null }> {
   try {
-    const supabase = await createClient()
-    const { error } = await supabase
+    const actions: Partial<Record<QuotationStage, StageAction>> = { 'Pending Approval': 'submit', Sent: 'send' }
+    const action = actions[stage]
+    if (!action) return { error: `A quotation cannot be moved to ${stage} this way` }
+
+    const change = await readStageChange(id)
+    if (change.error !== undefined) return { error: change.error }
+    const { supabase, profile, quotation, actor, maxDiscount } = change
+
+    const decision = decideStageChange({
+      action, stage: quotation.stage, createdBy: quotation.created_by, maxDiscount, actor,
+    })
+    if (decision.error !== undefined) return { error: decision.error }
+
+    const { data: updated, error } = await supabase
       .from('quotations')
-      .update({ stage })
+      .update({
+        stage: decision.to,
+        approval_required_from:
+          action === 'submit' ? await findApprover(supabase, actor.role, profile.manager_id, maxDiscount) : null,
+      })
       .eq('id', id)
+      .eq('stage', quotation.stage)
+      .select('id')
 
     if (error) return { error: error.message }
+    if (!updated || updated.length === 0) return { error: STAGE_CHANGED }
     await syncQuotationHold(supabase, id) // Sent holds stock; any other stage lets it go
     revalidatePath('/inventory')
     revalidatePath('/quotations')
@@ -1190,7 +1235,7 @@ export async function updateQuotationFull(
     shipped_to?: Record<string, string> | null
     items: QuotationItemInput[]
   },
-): Promise<{ error: string | null }> {
+): Promise<{ error: string | null; needsApproval?: boolean }> {
   try {
     const supabase = await createClient()
     const { data: { user } } = await getRequestUser()
@@ -1215,6 +1260,8 @@ export async function updateQuotationFull(
     }
 
     if (input.items.length === 0) return { error: 'Add at least one item' }
+    const badDiscount = invalidDiscount(input.items)
+    if (badDiscount) return { error: badDiscount }
 
     // Moving the quotation onto another lead needs the right to change that lead.
     if (input.lead_id && input.lead_id !== (quotation as { lead_id?: string | null }).lead_id) {
@@ -1222,10 +1269,24 @@ export async function updateQuotationFull(
       if (!allowed.ok) return { error: allowed.error }
     }
 
-    const { data: oldItems } = await supabase
+    // All columns: stock_taken does not exist until migration 0020 has been run.
+    const { data: oldItems, error: oldItemsErr } = await supabase
       .from('quotation_items')
-      .select('product_id, stock_taken')
+      .select('*')
       .eq('quotation_id', id)
+    if (oldItemsErr) return { error: oldItemsErr.message }
+
+    // A Sent quotation given more discount than this person may give goes back for approval.
+    const role = profile?.role ?? 'salesperson'
+    const after = stageAfterEdit({
+      stage: quotation.stage,
+      actor: { role, rule: await getDiscountRule(role) },
+      before: (oldItems ?? []) as DiscountLine[],
+      after: input.items,
+    })
+    if (after.error !== undefined) return { error: after.error }
+    const backForApproval = after.to !== quotation.stage
+
     const heldNow = holdsStock(quotation.stage as string)
       ? (oldItems ?? []).map((item: { product_id?: string | null; stock_taken?: number | null }) => ({
           product_id: item.product_id ?? null,
@@ -1266,19 +1327,34 @@ export async function updateQuotationFull(
     if (input.lead_id     !== undefined) headerUpdate.lead_id      = input.lead_id
     if (input.customer_id !== undefined) headerUpdate.customer_id  = input.customer_id
     if (input.stage       !== undefined && isAdmin) headerUpdate.stage = input.stage
+    if (backForApproval) headerUpdate.stage = after.to
+    // Whoever has to approve it depends on the discount it now has.
+    if (backForApproval || (quotation.stage === 'Pending Approval' && !isManagerOrAdmin)) {
+      headerUpdate.approval_required_from = await findApprover(supabase, role, profile?.manager_id, highestDiscount(input.items))
+      if (backForApproval) headerUpdate.approved_by = null
+    }
     if (input.billed_to   !== undefined) headerUpdate.billed_to    = input.billed_to
     if (input.shipped_to  !== undefined) headerUpdate.shipped_to   = input.shipped_to
 
-    let { error: headerErr } = await supabase
+    // Only while the stage is still the one checked above.
+    let { data: saved, error: headerErr } = await supabase
       .from('quotations')
       .update({ ...headerUpdate, ...extras.columns })
       .eq('id', id)
+      .eq('stage', quotation.stage)
+      .select('id')
     // Migration 0017 not run yet: carry on without its columns if none was used.
     if (headerErr && isMissingColumnError(headerErr)) {
       if (extras.used) return { error: EXTRAS_SETUP_MESSAGE }
-      ;({ error: headerErr } = await supabase.from('quotations').update(headerUpdate).eq('id', id))
+      ;({ data: saved, error: headerErr } = await supabase
+        .from('quotations')
+        .update(headerUpdate)
+        .eq('id', id)
+        .eq('stage', quotation.stage)
+        .select('id'))
     }
     if (headerErr) return { error: headerErr.message }
+    if (!saved || saved.length === 0) return { error: STAGE_CHANGED }
 
     // The lines are about to be rewritten: what the old ones hold goes back first.
     await releaseQuotationHold(supabase, id)
@@ -1315,7 +1391,7 @@ export async function updateQuotationFull(
 
     revalidatePath('/quotations')
     revalidatePath(`/quotations/${id}`)
-    return { error: null }
+    return { error: null, needsApproval: backForApproval }
   } catch (err: unknown) {
     return { error: (err as Error).message ?? 'Unexpected error' }
   }

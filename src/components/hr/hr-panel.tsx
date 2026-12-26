@@ -25,6 +25,7 @@ import {
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { haversineDistance, getGPSPosition } from '@/lib/utils/geo'
+import { todayIST } from '@/lib/utils/dates'
 import {
   applyForLeave,
   cancelLeaveApplication,
@@ -504,7 +505,7 @@ function AttendanceCalendar({
                 const rec = recMap.get(dateStr) ?? null
                 const leave = leaveDays.find((l) => l.date === dateStr) ?? null
                 const cfg = rec ? STATUS_CONFIG[rec.status] : null
-                const isToday = dateStr === now.toISOString().slice(0, 10)
+                const isToday = dateStr === todayIST(now)
                 const isFuture = new Date(viewYear, viewMonth, day) > now
                 const isSunday = dow === 0
                 // A leave day with no attendance record is marked as leave.
@@ -1147,7 +1148,7 @@ function AttendanceTab({
                               const status = e.target.value as AttendanceStatus
                               if (!status) return
                               startMarkT(async () => {
-                                const r = await markAttendance({ employeeId: rec.employee_id, date: now.toISOString().slice(0, 10), status })
+                                const r = await markAttendance({ employeeId: rec.employee_id, date: todayIST(now), status })
                                 if (r.error) toast.error(r.error)
                                 else { toast.success('Attendance updated'); refreshTodayAll() }
                                 e.target.value = ''

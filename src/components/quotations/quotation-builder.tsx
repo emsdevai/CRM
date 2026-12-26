@@ -56,6 +56,7 @@ import { LeadForm } from '@/components/leads/lead-form'
 import type { LeadFormValues } from '@/lib/validations'
 import * as Dialog from '@radix-ui/react-dialog'
 import { getActiveOffers } from '@/lib/actions/offers'
+import { bestOffer, offerDiscountPct } from '@/lib/offers'
 import { QuotationStageBadge } from '@/components/shared/status-badge'
 import { StageBadge } from '@/components/shared/status-badge'
 import type { Lead, Customer, Product, LeadStage, Offer } from '@/lib/types/database'
@@ -789,22 +790,11 @@ export default function QuotationBuilder({
   // ─── Item mutation helpers ─────────────────────────────────────────────────
 
   const addProductItem = useCallback((product: Product) => {
-    // Find the first active offer that applies to this product's category
-    // (null category on offer = applies to all categories)
-    const matchedOffer = activeOffers.find(
-      (o) => o.category === null || o.category === product.category,
-    ) ?? null
-
-    let offerDiscount = 0
-    if (matchedOffer) {
-      if (matchedOffer.discount_type === 'percentage') {
-        offerDiscount = matchedOffer.discount_value ?? 0
-      } else if (matchedOffer.discount_type === 'flat' && product.price > 0) {
-        offerDiscount = Math.round(((matchedOffer.discount_value ?? 0) / product.price) * 100 * 100) / 100
-      }
-      // Cap at user's max allowed discount
-      offerDiscount = Math.min(offerDiscount, discountRule.max_pct)
-    }
+    const matchedOffer = bestOffer(activeOffers, product)
+    // Cap at user's max allowed discount
+    const offerDiscount = matchedOffer
+      ? Math.min(offerDiscountPct(matchedOffer, product.price), discountRule.max_pct)
+      : 0
 
     setItems((prev) => [
       ...prev,

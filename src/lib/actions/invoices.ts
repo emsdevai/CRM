@@ -6,7 +6,9 @@ import type { Invoice, InvoiceWithItems, PaymentStatus } from '@/lib/types/datab
 import { getCurrentUserProfile, getRequestUser, isMissingColumnError } from '@/lib/server/context'
 import { computeDocumentTotals, documentExtraColumns, EXTRAS_SETUP_MESSAGE } from '@/lib/document-totals'
 import { findStockShortfalls, keepStockForInvoice, readInvoiceStockLines, returnStock, saleDb, shortfallMessage, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
-import { sameQuantities } from '@/lib/stock'
+import { sameQuantities, unitsAlreadySold } from '@/lib/stock'
+import { invoiceDiscountError, type DiscountLine } from '@/lib/quotation-rules'
+import { getDiscountRule } from '@/lib/actions/quotations'
 
 // ---------------------------------------------------------------------------
 // READ
@@ -214,6 +216,20 @@ export async function updateInvoiceFull(
     if (!current) return { error: 'Invoice not found' }
     const stored = current as Record<string, any>
 
+    // Discount limits hold here too, or an approved quotation could be given any
+    // discount once it is an invoice.
+    const { data: oldLines, error: oldLinesErr } = await supabase
+      .from('invoice_items')
+      .select('product_id, name, qty, unit_price, discount_pct')
+      .eq('invoice_id', id)
+    if (oldLinesErr) return { error: oldLinesErr.message }
+    const discountErr = invoiceDiscountError(
+      { role: profile.role, rule: await getDiscountRule(profile.role) },
+      (oldLines ?? []) as DiscountLine[],
+      input.items,
+    )
+    if (discountErr) return { error: discountErr }
+
     const extrasTouched =
       input.extra_charges !== undefined || input.extra_charges_gst_pct !== undefined ||
       input.tax_type !== undefined || input.terms !== undefined
@@ -242,13 +258,13 @@ export async function updateInvoiceFull(
     const extras = documentExtraColumns(extraInput, docTotals)
 
     // Update invoice header
-    // Stock check before anything is written: what this invoice already holds
-    // is given back first, so it counts as available.
+    // Stock check before anything is written: what this invoice has already
+    // sold counts as available, so only extra units need stock.
     const invoiceHeld = await readInvoiceStockLines(supabase, id)
     const shortfalls = await findStockShortfalls(
       supabase,
       calculated,
-      invoiceHeld.map((line) => ({ product_id: line.product_id ?? null, units: line.stock_taken ?? line.qty })),
+      unitsAlreadySold(invoiceHeld),
     )
     if (shortfalls.length > 0) return { error: shortfallMessage(shortfalls) }
 

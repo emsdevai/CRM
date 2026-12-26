@@ -60,6 +60,15 @@ export function sameQuantities(a: StockLine[], b: StockLine[]): boolean {
 }
 
 /**
+ * What an invoice already accounts for, for the stock check when it is saved
+ * again. These units are sold, even where the shelf could not supply them all
+ * at the time, so only units beyond them need stock now.
+ */
+export function unitsAlreadySold(lines: StockLine[]): { product_id: string | null; units: number }[] {
+  return lines.map((line) => ({ product_id: line.product_id ?? null, units: whole(line.qty) }))
+}
+
+/**
  * When an invoice is saved again with the same quantities, its lines are written
  * afresh: this carries what each product had taken over to the new lines. The
  * first line of a product gets the product's total, later lines get 0; a product

@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { revalidatePath } from 'next/cache'
 import type { Offer, Profile, OfferInsert, OfferUpdate, Product } from '@/lib/types/database'
 import { getCurrentUserProfile } from '@/lib/server/context'
+import { bestOffer } from '@/lib/offers'
 
 // ---------------------------------------------------------------------------
 // Helper
@@ -107,13 +108,9 @@ export async function getCatalogProducts(category?: string): Promise<{
       return p
     })
 
-    // Match each product to an active offer (null if none)
+    // Match each product to its best active offer (null if none)
     const result = products.map((p) => {
-      const offer =
-        activeOffers.find(
-          (o) => o.category === null || o.category === p.category,
-        ) ?? null
-      return { ...p, activeOffer: offer }
+      return { ...p, activeOffer: bestOffer(activeOffers, p) }
     })
 
     return { data: result, error: null }

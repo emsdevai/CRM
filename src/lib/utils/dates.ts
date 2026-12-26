@@ -20,6 +20,25 @@ export function todayIST(now: Date = new Date()): string {
   }).format(now)
 }
 
+/** Minutes since midnight in India. */
+export function minutesOfDayIST(now: Date = new Date()): number {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone: BUSINESS_TIME_ZONE,
+    hour: '2-digit',
+    minute: '2-digit',
+    hourCycle: 'h23',
+  }).formatToParts(now)
+  const read = (type: string) => Number(parts.find((part) => part.type === type)?.value)
+  return read('hour') * 60 + read('minute')
+}
+
+/** True when `now` is past the shop's clock-in time ("HH:MM", India time; 09:30 if not set). */
+export function isLateClockIn(now: Date, clockInTime: string | null | undefined): boolean {
+  const match = /^(\d{1,2}):(\d{2})/.exec(clockInTime ?? '')
+  const limit = match ? Number(match[1]) * 60 + Number(match[2]) : 9 * 60 + 30
+  return minutesOfDayIST(now) > limit
+}
+
 /** Calendar date in India (YYYY-MM-DD) for an ISO timestamp. */
 export function toISTDate(timestamp: string | Date): string {
   return todayIST(typeof timestamp === 'string' ? new Date(timestamp) : timestamp)

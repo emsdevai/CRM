@@ -488,7 +488,11 @@ const updateQuotationTool = defineTool({
     if (result.error) return { error: `The quotation could not be changed: ${result.error}` }
 
     const saved = await readQuotation(ctx, quotationId)
-    return { updated: true, quotation: saved ? describeQuotation(saved) : { quotation_id: quotationId } }
+    return {
+      updated: true,
+      note: result.needsApproval ? 'The discount is above this user\'s limit, so the quotation went back to Pending Approval.' : undefined,
+      quotation: saved ? describeQuotation(saved) : { quotation_id: quotationId },
+    }
   },
 })
 

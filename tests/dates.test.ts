@@ -8,6 +8,7 @@ import {
   endOfWeek,
   financialYearLabel,
   formatDaySlash,
+  isLateClockIn,
   istDayStart,
   startOfFinancialYear,
   startOfMonth,
@@ -56,4 +57,19 @@ test('month and financial-year boundaries', () => {
 test('India day start as a UTC instant, and printed date format', () => {
   assert.equal(istDayStart('2026-12-12'), '2026-12-11T18:30:00.000Z')
   assert.equal(formatDaySlash('2025-05-29'), '29/05/2025')
+})
+
+test('a late clock-in is judged by India time, whatever clock the server uses', () => {
+  // 04:00 UTC is 09:30 in India
+  assert.equal(isLateClockIn(new Date('2026-12-24T04:00:00Z'), '09:30'), false)
+  assert.equal(isLateClockIn(new Date('2026-12-24T04:01:00Z'), '09:30'), true)
+  assert.equal(isLateClockIn(new Date('2026-12-24T05:30:00Z'), '09:30:00'), true)
+  assert.equal(isLateClockIn(new Date('2026-12-23T18:35:00Z'), '09:30'), false) // 00:05 in India
+})
+
+test('a missing or unreadable clock-in time falls back to 09:30', () => {
+  for (const setting of [null, undefined, '', 'soon']) {
+    assert.equal(isLateClockIn(new Date('2026-12-24T04:00:00Z'), setting), false)
+    assert.equal(isLateClockIn(new Date('2026-12-24T04:01:00Z'), setting), true)
+  }
 })

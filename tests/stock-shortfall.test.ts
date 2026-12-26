@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { findShortfalls, shortfallMessage, type ShortfallProduct } from '../src/lib/stock'
+import { findShortfalls, shortfallMessage, unitsAlreadySold, type ShortfallProduct } from '../src/lib/stock'
 
 const products: ShortfallProduct[] = [
   { id: 'a', name: 'Chair', stock: 5, type: 'existing' },
@@ -59,4 +59,17 @@ test('the message names each short item and says what to do', () => {
   ])
   assert.match(message, /Table is out of stock/)
   assert.match(message, /Chair: only 5 in stock, 6 asked/)
+})
+
+// Sold 3 when the shelf had only 1; the shelf is now empty.
+const soldShort = unitsAlreadySold([{ product_id: 'b', qty: 3, stock_taken: 1 }])
+
+test('an invoice that took less stock than it sold can be saved again', () => {
+  assert.deepEqual(findShortfalls(products, [{ product_id: 'b', qty: 3 }], soldShort), [])
+  assert.deepEqual(findShortfalls(products, [{ product_id: 'b', qty: 2 }], soldShort), [])
+})
+
+test('adding units to that invoice, or another product, still needs stock', () => {
+  assert.equal(findShortfalls(products, [{ product_id: 'b', qty: 4 }], soldShort).length, 1)
+  assert.equal(findShortfalls(products, [{ product_id: 'a', qty: 6 }], soldShort).length, 1)
 })

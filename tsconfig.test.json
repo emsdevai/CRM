@@ -8,7 +8,10 @@
     "strict": true,
     "skipLibCheck": true,
     "esModuleInterop": true,
-    "types": ["node"]
+    "types": ["node"],
+    "paths": {
+      "@electric-sql/pglite/contrib/*": ["./node_modules/@electric-sql/pglite/dist/contrib/*"]
+    }
   },
   "include": ["tests/**/*.test.ts"]
 }

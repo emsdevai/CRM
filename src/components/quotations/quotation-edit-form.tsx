@@ -484,7 +484,7 @@ export function QuotationEditForm({
   async function handleSave() {
     if (items.length === 0) { toast.error('Add at least one item'); return }
     setSaving(true)
-    const { error } = await updateQuotationFull(quotationId, {
+    const { error, needsApproval } = await updateQuotationFull(quotationId, {
       lead_id:      mode === 'lead'     ? leadId     : null,
       customer_id:  mode === 'customer' ? customerId : null,
       title: title || null,
@@ -510,7 +510,7 @@ export function QuotationEditForm({
     })
     setSaving(false)
     if (error) { toast.error(error); return }
-    toast.success('Quotation updated')
+    toast.success(needsApproval ? 'Quotation updated. The discount is above your limit, so it is waiting for approval.' : 'Quotation updated')
     router.push(`/quotations/${quotationId}`)
     router.refresh()
   }
