@@ -2,6 +2,7 @@
 
 import { cache } from 'react'
 import { createServerClient } from '@supabase/ssr'
+import type { SupabaseClient } from '@supabase/supabase-js'
 import { cookies } from 'next/headers'
 
 // ---------------------------------------------------------------------------
@@ -84,7 +85,7 @@ function makeDemoClient() {
         remove: async () => ({ data: null, error: null }),
       }),
     },
-  } as unknown as ReturnType<typeof createServerClient>
+  } as unknown as SupabaseClient
 }
 
 // ---------------------------------------------------------------------------
