@@ -14,6 +14,8 @@ import { getQuotationById, convertToInvoice } from '@/lib/actions/quotations'
 import { PageHeader } from '@/components/shared/page-header'
 import { QuotationStageBadge } from '@/components/shared/status-badge'
 import { formatCurrency, formatDate, formatDateTime } from '@/lib/utils'
+import { highestDiscount } from '@/lib/quotation-rules'
+import { withCataloguePrices } from '@/lib/server/catalogue-prices'
 import { ApprovalActions } from '@/components/quotations/approval-actions'
 import { QuotationStageActions } from '@/components/quotations/quotation-stage-actions'
 import { QuotationAdminActions } from '@/components/quotations/quotation-admin-actions'
@@ -49,6 +51,12 @@ export default async function QuotationDetailPage({ params }: PageProps) {
 
   const [{ data: quotation, error }, defaults] = await Promise.all([getQuotationById(id), getDocumentDefaults()])
   if (error || !quotation) notFound()
+
+  // What the approver is being asked to allow.
+  const pendingDiscount =
+    quotation.stage === 'Pending Approval' && isManagerOrAdmin
+      ? highestDiscount(await withCataloguePrices(supabase, (quotation.items as QuotationItem[]) ?? []))
+      : 0
 
   // Extra charges, GST type and terms (blank until migration 0017 has been run).
   const record = quotation as unknown as Record<string, any>
@@ -148,7 +156,7 @@ export default async function QuotationDetailPage({ params }: PageProps) {
               This quotation is awaiting your approval
             </p>
             <p className="text-xs text-amber-600 dark:text-amber-500 mt-0.5">
-              Review the line items and discount levels before approving.
+              Highest discount: {pendingDiscount}%, counting prices below the catalogue. Review the line items before approving.
             </p>
           </div>
           <ApprovalActions quotationId={id} />

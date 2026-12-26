@@ -398,7 +398,7 @@ const createQuotationTool = defineTool({
         stage === 'Draft'
           ? 'Saved as a draft. The user opens it to check and send it.'
           : stage === 'Pending Approval'
-            ? 'The discount is above this user\'s limit, so it is waiting for approval.'
+            ? 'The discount (counting prices below the catalogue) is above this user\'s limit, so it is waiting for approval.'
             : 'Finalised. It can be sent to the customer from its page.',
       quotation: saved ? describeQuotation(saved) : { quotation_id: result.data.id, link: `/quotations/${result.data.id}` },
     }
@@ -490,7 +490,7 @@ const updateQuotationTool = defineTool({
     const saved = await readQuotation(ctx, quotationId)
     return {
       updated: true,
-      note: result.needsApproval ? 'The discount is above this user\'s limit, so the quotation went back to Pending Approval.' : undefined,
+      note: result.needsApproval ? 'The discount (counting prices below the catalogue) is above this user\'s limit, so the quotation went back to Pending Approval.' : undefined,
       quotation: saved ? describeQuotation(saved) : { quotation_id: quotationId },
     }
   },

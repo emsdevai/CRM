@@ -9,6 +9,7 @@ import { findStockShortfalls, keepStockForInvoice, readInvoiceStockLines, return
 import { sameQuantities, unitsAlreadySold } from '@/lib/stock'
 import { invoiceDiscountError, type DiscountLine } from '@/lib/quotation-rules'
 import { getDiscountRule } from '@/lib/actions/quotations'
+import { withCataloguePrices } from '@/lib/server/catalogue-prices'
 
 // ---------------------------------------------------------------------------
 // READ
@@ -226,7 +227,7 @@ export async function updateInvoiceFull(
     const discountErr = invoiceDiscountError(
       { role: profile.role, rule: await getDiscountRule(profile.role) },
       (oldLines ?? []) as DiscountLine[],
-      input.items,
+      await withCataloguePrices(supabase, input.items),
     )
     if (discountErr) return { error: discountErr }
 

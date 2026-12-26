@@ -3,7 +3,9 @@ import { test } from 'node:test'
 import {
   approvalLevel,
   decideStageChange,
-  invalidDiscount,
+  effectiveDiscount,
+  highestDiscount,
+  invalidLine,
   invoiceDiscountError,
   needsApproval,
   ownDiscountLimit,
@@ -63,8 +65,9 @@ test('the lower of the maximum and the approval threshold is the limit', () => {
 })
 
 test('a discount that is not a number from 0 to 100 is refused, and never counts as within the limit', () => {
-  assert.equal(invalidDiscount([{ discount_pct: 0 }, { discount_pct: 100 }]), null)
-  for (const discount_pct of [-1, 101, NaN, Infinity]) assert.ok(invalidDiscount([{ name: 'Sofa', discount_pct }]))
+  const line = { name: 'Sofa', qty: 1, unit_price: 1000 }
+  assert.equal(invalidLine([{ ...line, discount_pct: 0 }, { ...line, discount_pct: 100 }]), null)
+  for (const discount_pct of [-1, 101, NaN, Infinity]) assert.ok(invalidLine([{ ...line, discount_pct }]))
   assert.equal(needsApproval(seller, NaN), true)
 })
 
@@ -123,4 +126,47 @@ test('an invoice keeps the discount it already has, so other details can be save
 
 test('an impossible invoice discount is refused for everyone', () => {
   for (const discount_pct of [-5, 101, NaN]) assert.match(invoiceEdit({ discount_pct }, admin) ?? '', /between 0 and 100/)
+})
+
+test('a price below the catalogue counts as discount, on top of the one entered', () => {
+  const line = { unit_price: 1000, discount_pct: 0, catalogue_price: 1000 }
+  assert.equal(effectiveDiscount(line), 0)
+  assert.equal(effectiveDiscount({ ...line, unit_price: 800 }), 20)
+  assert.equal(effectiveDiscount({ ...line, unit_price: 900, discount_pct: 10 }), 19)
+  assert.equal(effectiveDiscount({ ...line, unit_price: 0 }), 100)
+  assert.equal(highestDiscount([line, { ...line, unit_price: 700 }]), 30)
+})
+
+test('a price above the catalogue is no discount, and does not hide the one entered', () => {
+  assert.equal(effectiveDiscount({ unit_price: 1200, discount_pct: 0, catalogue_price: 1000 }), 0)
+  assert.equal(effectiveDiscount({ unit_price: 2000, discount_pct: 50, catalogue_price: 1000 }), 50)
+})
+
+test('an item with no catalogue price is judged on its entered discount only', () => {
+  for (const catalogue_price of [null, undefined, 0]) {
+    assert.equal(effectiveDiscount({ unit_price: 10, discount_pct: 5, catalogue_price }), 5)
+  }
+})
+
+test('cutting the price of a sent quotation sends it back; an untouched line keeps its price', () => {
+  const plain = { product_id: 'sofa', name: 'Sofa', qty: 1, unit_price: 1000, discount_pct: 0 }
+  const after = (change: object) => stageAfterEdit({ stage: 'Sent', actor: seller, before: [plain], after: [{ ...plain, catalogue_price: 1000, ...change }] }).to
+  assert.equal(after({ unit_price: 900 }), 'Sent')
+  assert.equal(after({ unit_price: 800 }), 'Pending Approval')
+  assert.equal(after({ catalogue_price: 1500 }), 'Sent') // the catalogue went up since
+})
+
+test('cutting the price on an invoice is limited too', () => {
+  const plain = { product_id: 'sofa', name: 'Sofa', qty: 1, unit_price: 1000, discount_pct: 0 }
+  const error = (unit_price: number, actor: Actor) => invoiceDiscountError(actor, [plain], [{ ...plain, unit_price, catalogue_price: 1000 }])
+  assert.equal(error(900, seller), null)
+  assert.ok(error(800, seller))
+  assert.equal(error(850, manager), null)
+  assert.equal(error(100, admin), null)
+})
+
+test('a negative price or quantity cannot be used to lower the total', () => {
+  const line = { name: 'Sofa', qty: 1, unit_price: 1000, discount_pct: 0 }
+  assert.match(invalidLine([{ ...line, unit_price: -1 }]) ?? '', /price/)
+  assert.match(invalidLine([{ ...line, qty: -1 }]) ?? '', /quantity/)
 })

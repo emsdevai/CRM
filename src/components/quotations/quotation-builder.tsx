@@ -57,6 +57,7 @@ import type { LeadFormValues } from '@/lib/validations'
 import * as Dialog from '@radix-ui/react-dialog'
 import { getActiveOffers } from '@/lib/actions/offers'
 import { bestOffer, offerDiscountPct } from '@/lib/offers'
+import { highestDiscount, MANAGER_APPROVAL_LIMIT } from '@/lib/quotation-rules'
 import { QuotationStageBadge } from '@/components/shared/status-badge'
 import { StageBadge } from '@/components/shared/status-badge'
 import type { Lead, Customer, Product, LeadStage, Offer } from '@/lib/types/database'
@@ -76,6 +77,8 @@ interface QuoteItem {
   hsn_code: string
   image_url: string
   unit_price: number
+  /** The product's catalogue price, to show when a lower price needs approval. */
+  catalogue_price?: number
   qty: number
   discount_pct: number
   gst_pct: number
@@ -779,13 +782,12 @@ export default function QuotationBuilder({
   }, [charges.taxType, mode, selectedCustomer, selectedLead, sellerGstin])
 
   // ─── Approval detection ───────────────────────────────────────────────────
-  const maxItemDiscount = items.length > 0
-    ? Math.max(...items.map((i) => i.discount_pct))
-    : 0
+  // A price below the catalogue counts as discount. The server decides; this only warns.
+  const maxItemDiscount = highestDiscount(items)
 
   const needsManagerApproval =
     maxItemDiscount > 0 && maxItemDiscount > discountRule.requires_approval_above
-  const needsAdminApproval = maxItemDiscount > 15
+  const needsAdminApproval = needsManagerApproval && maxItemDiscount > MANAGER_APPROVAL_LIMIT
 
   // ─── Item mutation helpers ─────────────────────────────────────────────────
 
@@ -807,6 +809,7 @@ export default function QuotationBuilder({
         hsn_code: product.hsn_code ?? '',
         image_url: product.image_url ?? '',
         unit_price: product.price,
+        catalogue_price: product.price,
         gst_pct: product.gst_pct,
         discount_pct: offerDiscount,
         qty: 1,
@@ -966,7 +969,13 @@ export default function QuotationBuilder({
     // Saved on the server: the copy kept in this browser is no longer needed.
     try { window.localStorage.removeItem(draftKey(userId)) } catch { /* nothing to remove */ }
 
-    toast.success(asDraft ? 'Quotation saved as draft' : 'Quotation created successfully')
+    toast.success(
+      asDraft
+        ? 'Quotation saved as draft'
+        : result.data!.stage === 'Pending Approval'
+          ? 'Quotation submitted for approval'
+          : 'Quotation created successfully',
+    )
     onSuccess(result.data!.id)
   }
 
@@ -1354,7 +1363,7 @@ export default function QuotationBuilder({
           <AlertTriangle className="w-4 h-4 text-red-500 flex-none mt-0.5" />
           <p className="text-sm text-red-700 dark:text-red-400">
             <span className="font-semibold">Admin approval required.</span>{' '}
-            One or more items have a discount exceeding 15%. This quotation must be reviewed by an admin before being sent.
+            One or more items are discounted by more than 15%, counting prices below the catalogue. This quotation must be reviewed by an admin before being sent.
           </p>
         </div>
       )}
@@ -1364,7 +1373,7 @@ export default function QuotationBuilder({
           <AlertTriangle className="w-4 h-4 text-amber-500 flex-none mt-0.5" />
           <p className="text-sm text-amber-700 dark:text-amber-400">
             <span className="font-semibold">Manager approval required.</span>{' '}
-            One or more items have a discount that exceeds your allowed limit. This quotation will be submitted for manager approval.
+            One or more items are discounted beyond your limit, counting prices below the catalogue. This quotation will be submitted for manager approval.
           </p>
         </div>
       )}

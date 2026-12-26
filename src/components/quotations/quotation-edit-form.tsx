@@ -510,7 +510,7 @@ export function QuotationEditForm({
     })
     setSaving(false)
     if (error) { toast.error(error); return }
-    toast.success(needsApproval ? 'Quotation updated. The discount is above your limit, so it is waiting for approval.' : 'Quotation updated')
+    toast.success(needsApproval ? 'Quotation updated. The discount (counting prices below the catalogue) is above your limit, so it is waiting for approval.' : 'Quotation updated')
     router.push(`/quotations/${quotationId}`)
     router.refresh()
   }

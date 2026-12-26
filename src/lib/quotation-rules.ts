@@ -22,6 +22,8 @@ export interface DiscountLine {
   qty: number
   unit_price: number
   discount_pct: number
+  /** The product's price in the catalogue; empty for a custom item, which has none. */
+  catalogue_price?: number | null
 }
 
 /** A salesperson's discount above this goes to an admin rather than their manager. */
@@ -40,17 +42,33 @@ export function ownDiscountLimit(actor: Pick<Actor, 'role' | 'rule'>): number {
   return Math.min(limit(actor.rule.max_pct), limit(actor.rule.requires_approval_above))
 }
 
-/** An error when a line's discount is not a number from 0 to 100, else null. */
-export function invalidDiscount(lines: { name?: string | null; discount_pct: number }[]): string | null {
-  const bad = lines.find((line) => {
-    const pct = line.discount_pct as unknown
-    return typeof pct !== 'number' || !Number.isFinite(pct) || pct < 0 || pct > 100
-  })
-  return bad ? `The discount on ${bad.name || 'an item'} must be between 0 and 100%` : null
+/** An error when a line's discount, price or quantity is not a possible number, else null. */
+export function invalidLine(lines: Pick<DiscountLine, 'name' | 'qty' | 'unit_price' | 'discount_pct'>[]): string | null {
+  const within = (value: unknown, max: number) => typeof value === 'number' && Number.isFinite(value) && value >= 0 && value <= max
+  for (const line of lines) {
+    const name = line.name || 'an item'
+    if (!within(line.discount_pct, 100)) return `The discount on ${name} must be between 0 and 100%`
+    if (!within(line.unit_price, Infinity)) return `The price of ${name} must be 0 or more`
+    if (!within(line.qty, Infinity)) return `The quantity of ${name} must be 0 or more`
+  }
+  return null
 }
 
-export function highestDiscount(lines: { discount_pct: number | null }[]): number {
-  return Math.max(0, ...lines.map((line) => Number(line.discount_pct ?? 0)))
+/**
+ * What a line really gives away, in percent: a price below the catalogue counts
+ * as discount, on top of the discount entered. Pricing above the catalogue never
+ * hides an entered discount.
+ */
+export function effectiveDiscount(line: Pick<DiscountLine, 'unit_price' | 'discount_pct' | 'catalogue_price'>): number {
+  const entered = Number(line.discount_pct ?? 0)
+  const catalogue = Number(line.catalogue_price ?? 0)
+  if (!(catalogue > 0)) return entered
+  const paid = Number(line.unit_price ?? 0) * (1 - entered / 100)
+  return Math.max(entered, Math.round((1 - paid / catalogue) * 10000) / 100)
+}
+
+export function highestDiscount(lines: Pick<DiscountLine, 'unit_price' | 'discount_pct' | 'catalogue_price'>[]): number {
+  return Math.max(0, ...lines.map(effectiveDiscount))
 }
 
 export function needsApproval(actor: Pick<Actor, 'role' | 'rule'>, maxDiscount: number): boolean {
@@ -85,7 +103,7 @@ export function decideStageChange(input: {
     if (stage !== 'Draft') return { error: `Only a Draft can be ${action === 'send' ? 'marked as sent' : 'submitted for approval'}. This quotation is ${stage}.` }
     if (action === 'submit') return { to: 'Pending Approval' }
     if (needsApproval(actor, maxDiscount)) {
-      return { error: `A ${maxDiscount}% discount is above your ${ownDiscountLimit(actor)}% limit. Submit the quotation for approval instead.` }
+      return { error: `A ${maxDiscount}% discount (counting prices below the catalogue) is above your ${ownDiscountLimit(actor)}% limit. Submit the quotation for approval instead.` }
     }
     return { to: 'Sent' }
   }
@@ -101,7 +119,7 @@ export function decideStageChange(input: {
   if (needsApproval(actor, maxDiscount)) {
     if (isOwn) return { error: `An admin has to approve your own quotation above ${ownDiscountLimit(actor)}%` }
     if (!(maxDiscount <= limit(actor.rule.max_pct))) {
-      return { error: `A ${maxDiscount}% discount is above the ${limit(actor.rule.max_pct)}% you can approve. An admin has to approve it.` }
+      return { error: `A ${maxDiscount}% discount (counting prices below the catalogue) is above the ${limit(actor.rule.max_pct)}% you can approve. An admin has to approve it.` }
     }
   }
   return { to: 'Sent' }
@@ -110,13 +128,14 @@ export function decideStageChange(input: {
 /**
  * Whether an edit gives more discount than the person may give and more than the
  * quotation already had. A line keeps its earlier approval while it is the same
- * product with no more units, no lower price and no higher discount.
+ * product with no more units, no lower price and no higher discount. The lines in
+ * `after` carry catalogue prices; a later catalogue change does not undo approval.
  */
 export function exceedsApproved(actor: Pick<Actor, 'role' | 'rule'>, before: DiscountLine[], after: DiscountLine[]): boolean {
   const key = (line: DiscountLine) => line.product_id ?? `custom:${line.name ?? ''}`
   const unused = [...before]
   return after.some((line) => {
-    if (!needsApproval(actor, line.discount_pct)) return false
+    if (!needsApproval(actor, effectiveDiscount(line))) return false
     const match = unused.findIndex(
       (old) =>
         key(old) === key(line) &&
@@ -153,9 +172,9 @@ export function stageAfterEdit(input: {
  * approval; the discount the invoice already has can stay.
  */
 export function invoiceDiscountError(actor: Pick<Actor, 'role' | 'rule'>, before: DiscountLine[], after: DiscountLine[]): string | null {
-  const invalid = invalidDiscount(after)
+  const invalid = invalidLine(after)
   if (invalid) return invalid
   if (!exceedsApproved(actor, before, after)) return null
   const who = actor.role === 'salesperson' ? 'your manager or an admin' : 'an admin'
-  return `You can give up to ${ownDiscountLimit(actor)}% discount on an invoice. Lines with an approved discount above that cannot get more units, a lower price or more discount. Ask ${who} to make this change.`
+  return `You can give up to ${ownDiscountLimit(actor)}% discount on an invoice, counting prices below the catalogue. Lines with an approved discount above that cannot get more units, a lower price or more discount. Ask ${who} to make this change.`
 }

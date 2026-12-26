@@ -28,11 +28,12 @@ import { findStockShortfalls, releaseQuotationHold, saleDb, shortfallMessage, sy
 import { holdsStock } from '@/lib/stock'
 import { getDocumentDefaults, type DocumentDefaults } from '@/lib/server/company'
 import { getStaffDirectory } from '@/lib/server/staff-directory'
+import { withCataloguePrices } from '@/lib/server/catalogue-prices'
 import {
   approvalLevel,
   decideStageChange,
   highestDiscount,
-  invalidDiscount,
+  invalidLine,
   needsApproval,
   stageAfterEdit,
   type DiscountLine,
@@ -431,7 +432,7 @@ async function readStageChange(id: string) {
 
   const { data: quotation } = await supabase
     .from('quotations')
-    .select('created_by, stage, lead_id, grand_total, items:quotation_items(discount_pct)')
+    .select('created_by, stage, lead_id, grand_total, items:quotation_items(product_id, name, qty, unit_price, discount_pct)')
     .eq('id', id)
     .maybeSingle()
   if (!quotation) return { error: 'Quotation not found' }
@@ -440,7 +441,7 @@ async function readStageChange(id: string) {
     supabase,
     profile,
     quotation,
-    maxDiscount: highestDiscount((quotation.items ?? []) as { discount_pct: number | null }[]),
+    maxDiscount: highestDiscount(await withCataloguePrices(supabase, (quotation.items ?? []) as DiscountLine[])),
     actor: { id: user.id, role: profile.role as string, rule: await getDiscountRule(profile.role) },
   }
 }
@@ -496,8 +497,8 @@ export async function createQuotation(input: {
       if (!allowed.ok) return { data: null, error: allowed.error }
     }
 
-    const badDiscount = invalidDiscount(input.items)
-    if (badDiscount) return { data: null, error: badDiscount }
+    const badLine = invalidLine(input.items)
+    if (badLine) return { data: null, error: badLine }
 
     const shortfalls = await findStockShortfalls(supabase, input.items)
     if (shortfalls.length > 0) return { data: null, error: shortfallMessage(shortfalls) }
@@ -526,7 +527,7 @@ export async function createQuotation(input: {
     const extras = documentExtraColumns(input, docTotals)
 
     // Determine if approval is needed
-    const maxDiscount = highestDiscount(input.items)
+    const maxDiscount = highestDiscount(await withCataloguePrices(supabase, input.items))
     const rule = await getDiscountRule(role)
     let stage: QuotationStage = input.asDraft ? 'Draft' : 'Sent'
     let approval_required_from: string | null = null
@@ -1260,8 +1261,8 @@ export async function updateQuotationFull(
     }
 
     if (input.items.length === 0) return { error: 'Add at least one item' }
-    const badDiscount = invalidDiscount(input.items)
-    if (badDiscount) return { error: badDiscount }
+    const badLine = invalidLine(input.items)
+    if (badLine) return { error: badLine }
 
     // Moving the quotation onto another lead needs the right to change that lead.
     if (input.lead_id && input.lead_id !== (quotation as { lead_id?: string | null }).lead_id) {
@@ -1278,11 +1279,12 @@ export async function updateQuotationFull(
 
     // A Sent quotation given more discount than this person may give goes back for approval.
     const role = profile?.role ?? 'salesperson'
+    const pricedItems = await withCataloguePrices(supabase, input.items)
     const after = stageAfterEdit({
       stage: quotation.stage,
       actor: { role, rule: await getDiscountRule(role) },
       before: (oldItems ?? []) as DiscountLine[],
-      after: input.items,
+      after: pricedItems,
     })
     if (after.error !== undefined) return { error: after.error }
     const backForApproval = after.to !== quotation.stage
@@ -1330,7 +1332,7 @@ export async function updateQuotationFull(
     if (backForApproval) headerUpdate.stage = after.to
     // Whoever has to approve it depends on the discount it now has.
     if (backForApproval || (quotation.stage === 'Pending Approval' && !isManagerOrAdmin)) {
-      headerUpdate.approval_required_from = await findApprover(supabase, role, profile?.manager_id, highestDiscount(input.items))
+      headerUpdate.approval_required_from = await findApprover(supabase, role, profile?.manager_id, highestDiscount(pricedItems))
       if (backForApproval) headerUpdate.approved_by = null
     }
     if (input.billed_to   !== undefined) headerUpdate.billed_to    = input.billed_to
