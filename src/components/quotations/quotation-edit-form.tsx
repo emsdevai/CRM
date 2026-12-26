@@ -84,6 +84,8 @@ export interface QuotationEditFormProps {
   quotationId: string
   initialTitle: string
   initialNotes: string
+  /** YYYY-MM-DD */
+  initialDate: string
   initialStage: QuotationStage
   initialFreightCharges: number
   initialLeadId: string | null
@@ -389,6 +391,7 @@ export function QuotationEditForm({
   quotationId,
   initialTitle,
   initialNotes,
+  initialDate,
   initialStage,
   initialFreightCharges,
   initialLeadId,
@@ -416,6 +419,7 @@ export function QuotationEditForm({
   // Header fields
   const [title,    setTitle]    = useState(initialTitle)
   const [notes,    setNotes]    = useState(initialNotes)
+  const [date,     setDate]     = useState(initialDate)
   const [stage,    setStage]    = useState<QuotationStage>(initialStage)
   const [freight,  setFreight]  = useState(initialFreightCharges)
   const [charges,  setCharges]  = useState<ChargesValue>(() => chargesFromRecord(initialCharges))
@@ -483,12 +487,14 @@ export function QuotationEditForm({
 
   async function handleSave() {
     if (items.length === 0) { toast.error('Add at least one item'); return }
+    if (!date) { toast.error('Choose the quotation date'); return }
     setSaving(true)
     const { error, needsApproval } = await updateQuotationFull(quotationId, {
       lead_id:      mode === 'lead'     ? leadId     : null,
       customer_id:  mode === 'customer' ? customerId : null,
       title: title || null,
       notes: notes || null,
+      quotation_date: date,
       stage: isAdmin ? stage : undefined,
       freight_charges: freight,
       ...chargesToInput(charges),
@@ -551,11 +557,16 @@ export function QuotationEditForm({
       {/* ── Header fields ────────────────────────────────────────────────── */}
       <div className="bg-white rounded-xl border border-zinc-200 p-5 space-y-4">
         <h2 className="text-sm font-semibold text-zinc-800">Details</h2>
-        <div className={cn('grid gap-4', isAdmin ? 'grid-cols-1 sm:grid-cols-2' : 'grid-cols-1')}>
+        <div className={cn('grid gap-4', isAdmin ? 'grid-cols-1 sm:grid-cols-3' : 'grid-cols-1 sm:grid-cols-2')}>
           <div className="space-y-1.5">
             <label className="text-sm font-medium text-zinc-700">Title <span className="text-zinc-400 font-normal">(optional)</span></label>
             <input type="text" value={title} onChange={(e) => setTitle(e.target.value)}
               placeholder="e.g. Bedroom Set Package – Sharma Ji"
+              className={inputCls} disabled={saving} />
+          </div>
+          <div className="space-y-1.5">
+            <label htmlFor="quotation-date" className="text-sm font-medium text-zinc-700">Quotation date</label>
+            <input id="quotation-date" type="date" value={date} onChange={(e) => setDate(e.target.value)}
               className={inputCls} disabled={saving} />
           </div>
           {isAdmin && (

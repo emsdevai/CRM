@@ -24,9 +24,12 @@ import {
 import { nextCompanyInvoiceSequence } from '@/lib/server/invoice-number'
 import { formatInvoiceNo, nextInvoiceSequence } from '@/lib/invoice-number'
 import { todayIST } from '@/lib/utils/dates'
-import { findDeletedProducts, findStockShortfalls, releaseQuotationHold, saleDb, shortfallMessage, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
-import { holdsStock } from '@/lib/stock'
+import { findDeletedProducts, findStockShortfalls, releaseQuotationHold, saleDb, shortfallMessage, takeStockForInvoice } from '@/lib/server/stock'
+import { unitsAlreadyCounted } from '@/lib/stock'
+import { isDay } from '@/lib/utils/dates'
+import { getCurrentAccess, tabError } from '@/lib/server/access'
 import { getDocumentDefaults, type DocumentDefaults } from '@/lib/server/company'
+import { quotationDay } from '@/lib/quotation'
 import { getStaffDirectory } from '@/lib/server/staff-directory'
 import { withCataloguePrices } from '@/lib/server/catalogue-prices'
 import {
@@ -61,6 +64,8 @@ export async function uploadQuotationItemImage(
   try {
     const { data: { user } } = await getRequestUser()
     if (!user) return { url: null, error: 'Unauthorized' }
+    const denied = await tabError('quotations', 'scan')
+    if (denied) return { url: null, error: denied }
 
     const file = formData.get('file')
     if (!(file instanceof File) || file.size === 0) return { url: null, error: 'No photo received' }
@@ -404,6 +409,13 @@ export async function getDiscountRule(role: string) {
     }
   }
 
+  // A role made by the admin carries its own limits.
+  const current = await getCurrentAccess()
+  if (current?.profile.custom_role_id && current.access.role !== 'admin') {
+    const max = Number(current.appRole?.max_discount_pct ?? 0)
+    return { min_pct: 0, max_pct: max, requires_approval_above: Number(current.appRole?.approval_above_pct ?? max) }
+  }
+
   const { data } = await supabase
     .from('discount_rules')
     .select('*')
@@ -461,6 +473,8 @@ async function readStageChange(id: string) {
   }
 }
 
+const BAD_DATE = 'Choose a valid quotation date'
+const DATE_SETUP_MESSAGE = 'The quotation date cannot be changed yet: database file 0024 has to be run in Supabase first.'
 const STAGE_CHANGED = 'This quotation changed while you were looking at it. Refresh and try again.'
 
 // ---------------------------------------------------------------------------
@@ -485,6 +499,8 @@ export async function createQuotation(input: {
   customer_id?: string | null
   items: QuotationItemInput[]
   notes?: string
+  /** The date printed on the quotation (YYYY-MM-DD); empty = today. */
+  quotation_date?: string | null
   freight_charges?: number
   /** Packing / loading / installation and similar, before GST. */
   extra_charges?: number
@@ -511,6 +527,9 @@ export async function createQuotation(input: {
       const allowed = await checkLeadEdit(input.lead_id)
       if (!allowed.ok) return { data: null, error: allowed.error }
     }
+
+    if (input.quotation_date && !isDay(input.quotation_date)) return { data: null, error: BAD_DATE }
+    const quotationDate = input.quotation_date || todayIST()
 
     const badLine = invalidLine(input.items)
     if (badLine) return { data: null, error: badLine }
@@ -571,10 +590,19 @@ export async function createQuotation(input: {
     }
     let { data: quotation, error: qError } = await supabase
       .from('quotations')
-      .insert({ ...header, ...extras.columns })
+      .insert({ ...header, ...extras.columns, quotation_date: quotationDate })
       .select()
       .single()
 
+    // Migration 0024 not run yet: today is what an empty date means anyway.
+    if (qError && isMissingColumnError(qError)) {
+      if (quotationDate !== todayIST()) return { data: null, error: DATE_SETUP_MESSAGE }
+      ;({ data: quotation, error: qError } = await supabase
+        .from('quotations')
+        .insert({ ...header, ...extras.columns })
+        .select()
+        .single())
+    }
     // Migration 0017 not run yet: carry on without its columns if none was used.
     if (qError && isMissingColumnError(qError)) {
       if (extras.used) return { data: null, error: EXTRAS_SETUP_MESSAGE }
@@ -614,10 +642,6 @@ export async function createQuotation(input: {
       if (undoError) console.error('createQuotation: empty quotation left behind', quotation.id, undoError.message)
       return { data: null, error: itemsError.message }
     }
-
-    // A quotation that goes out as Sent holds its stock from now on.
-    await syncQuotationHold(supabase, quotation.id)
-    revalidatePath('/inventory')
 
     // Log lead activity
     if (input.lead_id) {
@@ -675,10 +699,6 @@ export async function approveQuotation(
     if (error) return { error: error.message }
     if (!updated || updated.length === 0) return { error: STAGE_CHANGED }
 
-    // Approved means sent: its stock is held from here.
-    await syncQuotationHold(supabase, id)
-    revalidatePath('/inventory')
-
     if (quotation.lead_id) {
       await supabase.from('lead_activities').insert({
         lead_id: quotation.lead_id,
@@ -724,9 +744,6 @@ export async function rejectQuotation(
     if (error) return { error: error.message }
     if (!updated || updated.length === 0) return { error: STAGE_CHANGED }
 
-    await syncQuotationHold(supabase, id) // a rejected quotation holds nothing
-    revalidatePath('/inventory')
-
     if (quotation.lead_id) {
       await supabase.from('lead_activities').insert({
         lead_id: quotation.lead_id,
@@ -744,13 +761,12 @@ export async function rejectQuotation(
 }
 
 // ---------------------------------------------------------------------------
-// CANCEL — the customer is not going ahead. Its stock is free again.
+// CANCEL — the customer is not going ahead.
 // ---------------------------------------------------------------------------
 
 /**
  * Closes a quotation that has not become an invoice: the person who made it, a
- * manager or an admin. It is kept (as Rejected, with the reason) and whatever
- * stock it was holding goes back on the shelf.
+ * manager or an admin. It is kept, as Rejected, with the reason.
  */
 export async function cancelQuotation(
   id: string,
@@ -787,13 +803,13 @@ export async function cancelQuotation(
     if (error) return { error: error.message }
     if (!closed || closed.length === 0) return { error: 'This quotation changed while you were looking at it. Refresh and try again.' }
 
-    const hold = await syncQuotationHold(supabase, id)
+    const released = await releaseQuotationHold(supabase, id)
 
     if (quotation.lead_id) {
       await supabase.from('lead_activities').insert({
         lead_id: quotation.lead_id,
         type: 'note',
-        text: `Quotation cancelled${why ? ` — ${why}` : ''}${hold.released > 0 ? ` (${hold.released} ${hold.released === 1 ? 'unit' : 'units'} back in stock)` : ''}`,
+        text: `Quotation cancelled${why ? ` — ${why}` : ''}${released > 0 ? ` (${released} ${released === 1 ? 'unit' : 'units'} back in stock)` : ''}`,
         by: user.id,
       })
       revalidatePath(`/leads/${quotation.lead_id}`)
@@ -803,7 +819,7 @@ export async function cancelQuotation(
     revalidatePath(`/quotations/${id}`)
     revalidatePath('/inventory')
     revalidatePath('/dashboard')
-    return { error: null, released: hold.released }
+    return { error: null, released }
   } catch {
     return { error: 'Unexpected error' }
   }
@@ -831,7 +847,7 @@ export async function convertToInvoice(
     if (qError || !quotation) return { data: null, error: qError?.message ?? 'Quotation not found' }
     if (quotation.stage !== 'Sent') return { data: null, error: 'Quotation must be in Sent stage to convert' }
 
-    // The quotation's own hold counts as available for its conversion.
+    // Units an older quotation still holds count as available for its own invoice.
     const ownHold = (quotation.items ?? []).map((item: { product_id?: string | null; qty: number; stock_taken?: number | null }) => ({
       product_id: item.product_id ?? null,
       units: item.stock_taken ?? 0,
@@ -994,10 +1010,9 @@ export async function convertToInvoice(
         if (retryError) console.error('convertToInvoice: could not copy items', retryError.message)
       }
 
-      // A sale. What the quotation was holding goes back on the shelf (it is
-      // Converted now, and holds nothing) and is taken at once for the invoice,
-      // each invoice line noting what it took.
-      await syncQuotationHold(supabase, quotationId)
+      // This is where stock goes down: each invoice line notes what it took.
+      // Units an older quotation still held go back first.
+      await releaseQuotationHold(supabase, quotationId)
       await takeStockForInvoice(supabase, invoice.id)
     }
 
@@ -1127,8 +1142,6 @@ export async function updateQuotationStage(
 
     if (error) return { error: error.message }
     if (!updated || updated.length === 0) return { error: STAGE_CHANGED }
-    await syncQuotationHold(supabase, id) // Sent holds stock; any other stage lets it go
-    revalidatePath('/inventory')
     revalidatePath('/quotations')
     return { error: null }
   } catch {
@@ -1180,10 +1193,6 @@ export async function updateQuotationMeta(
       .eq('id', id)
 
     if (error) return { error: error.message }
-    if (updatePayload.stage !== undefined) {
-      await syncQuotationHold(supabase, id)
-      revalidatePath('/inventory')
-    }
     revalidatePath('/quotations')
     revalidatePath(`/quotations/${id}`)
     return { error: null }
@@ -1249,6 +1258,7 @@ export async function updateQuotationFull(
     customer_id?: string | null
     title?: string | null
     notes?: string | null
+    quotation_date?: string
     stage?: QuotationStage
     freight_charges?: number
     extra_charges?: number
@@ -1269,7 +1279,7 @@ export async function updateQuotationFull(
 
     const { data: quotation } = await supabase
       .from('quotations')
-      .select('created_by, stage, lead_id')
+      .select('*')
       .eq('id', id)
       .single()
 
@@ -1284,6 +1294,7 @@ export async function updateQuotationFull(
     }
 
     if (input.items.length === 0) return { error: 'Add at least one item' }
+    if (input.quotation_date !== undefined && !isDay(input.quotation_date)) return { error: BAD_DATE }
     const badLine = invalidLine(input.items)
     if (badLine) return { error: badLine }
 
@@ -1296,7 +1307,6 @@ export async function updateQuotationFull(
       if (!allowed.ok) return { error: allowed.error }
     }
 
-    // All columns: stock_taken does not exist until migration 0020 has been run.
     const { data: oldItems, error: oldItemsErr } = await supabase
       .from('quotation_items')
       .select('*')
@@ -1315,13 +1325,9 @@ export async function updateQuotationFull(
     if (after.error !== undefined) return { error: after.error }
     const backForApproval = after.to !== quotation.stage
 
-    const heldNow = holdsStock(quotation.stage as string)
-      ? (oldItems ?? []).map((item: { product_id?: string | null; stock_taken?: number | null }) => ({
-          product_id: item.product_id ?? null,
-          units: item.stock_taken ?? 0,
-        }))
-      : []
-    const shortfalls = await findStockShortfalls(supabase, input.items, heldNow)
+    // Someone else may have bought the piece since: the quotation can still be
+    // corrected, only extra units need stock. The invoice checks the rest.
+    const shortfalls = await findStockShortfalls(supabase, input.items, unitsAlreadyCounted(oldItems ?? []))
     if (shortfalls.length > 0) return { error: shortfallMessage(shortfalls) }
 
     // Recalculate line items
@@ -1352,6 +1358,10 @@ export async function updateQuotationFull(
     }
     if (input.title       !== undefined) headerUpdate.title        = input.title || null
     if (input.notes       !== undefined) headerUpdate.notes        = input.notes || null
+    if (input.quotation_date !== undefined && input.quotation_date !== quotationDay(quotation)) {
+      if (!('quotation_date' in quotation)) return { error: DATE_SETUP_MESSAGE }
+      headerUpdate.quotation_date = input.quotation_date
+    }
     if (input.lead_id     !== undefined) headerUpdate.lead_id      = input.lead_id
     if (input.customer_id !== undefined) headerUpdate.customer_id  = input.customer_id
     if (input.stage       !== undefined && isAdmin) headerUpdate.stage = input.stage
@@ -1384,7 +1394,7 @@ export async function updateQuotationFull(
     if (headerErr) return { error: headerErr.message }
     if (!saved || saved.length === 0) return { error: STAGE_CHANGED }
 
-    // The lines are about to be rewritten: what the old ones hold goes back first.
+    // The lines are about to be rewritten: units an older quotation holds go back first.
     await releaseQuotationHold(supabase, id)
 
     // Replace all items
@@ -1413,10 +1423,7 @@ export async function updateQuotationFull(
     )
     if (itemsErr) return { error: itemsErr.message }
 
-    // If it is (still) Sent, the new lines hold their stock.
-    await syncQuotationHold(supabase, id)
     revalidatePath('/inventory')
-
     revalidatePath('/quotations')
     revalidatePath(`/quotations/${id}`)
     return { error: null, needsApproval: backForApproval }

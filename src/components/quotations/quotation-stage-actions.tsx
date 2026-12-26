@@ -57,7 +57,7 @@ export function QuotationStageActions({ quotationId, stage, userId, createdBy, c
         title="Cancel this quotation?"
         description={
           stage === 'Sent'
-            ? 'The customer is not going ahead. The quotation is kept as closed, and the stock it is holding goes back to inventory.'
+            ? 'The customer is not going ahead. The quotation is kept as closed.'
             : 'The quotation is kept as closed and can no longer be sent or converted.'
         }
         confirmLabel="Yes, cancel it"

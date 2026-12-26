@@ -4,6 +4,7 @@ import { useRouter, usePathname } from 'next/navigation'
 import Link from 'next/link'
 import { ArrowLeft, Home, Menu } from 'lucide-react'
 import { GlobalSearch } from '@/components/layout/global-search'
+import { OrderAlertsButton } from '@/components/orders/order-alerts'
 import { NotificationBell } from '@/components/notifications/notification-bell'
 import { cn, getInitials } from '@/lib/utils'
 import type { Profile } from '@/lib/types/database'
@@ -82,6 +83,7 @@ export function Topbar({ profile, onMenuToggle }: TopbarProps) {
 
       {/* ── Right actions ────────────────────────────────────────────── */}
       <div className="flex items-center gap-1 sm:gap-2 ml-auto flex-shrink-0">
+        <OrderAlertsButton />
         {profile?.id && <NotificationBell userId={profile.id} />}
 
         {/* User avatar + name */}

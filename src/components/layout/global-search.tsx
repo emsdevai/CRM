@@ -5,6 +5,8 @@ import { useRouter } from 'next/navigation'
 import { Search, X } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { NAV_ITEMS } from '@/lib/constants'
+import { canOpen, tabOfPath } from '@/lib/access'
+import { useAccess } from '@/components/providers/app-settings'
 import { quotationLabel } from '@/lib/quotation'
 import { cn } from '@/lib/utils'
 import type { Profile } from '@/lib/types/database'
@@ -68,6 +70,7 @@ type Row = Record<string, any>
 
 export function GlobalSearch({ profile }: { profile: Profile | null }) {
   const router = useRouter()
+  const access = useAccess()
 
   const [query, setQuery] = useState('')
   const [records, setRecords] = useState<SearchResult[]>([])
@@ -83,28 +86,35 @@ export function GlobalSearch({ profile }: { profile: Profile | null }) {
   const pages = useMemo<SearchResult[]>(
     () =>
       NAV_ITEMS.filter((item) => {
-        if (item.adminOnly && profile?.role !== 'admin') return false
-        if (item.managerUp && profile?.role === 'salesperson') return false
-        return true
+        if (item.adminOnly) return access.role === 'admin'
+        const tab = tabOfPath(item.href)
+        return tab !== null && canOpen(access, tab)
       }).map((item) => ({
         key: `page-${item.href}`,
         type: 'page' as const,
         title: item.label,
         href: item.href,
       })),
-    [profile?.role],
+    [access],
+  )
+  const quickActions = useMemo(
+    () => QUICK_ACTIONS.filter((item) => {
+      const tab = tabOfPath(item.href.split(/[?#]/)[0])
+      return tab === null || canOpen(access, tab)
+    }),
+    [access],
   )
 
   const trimmed = query.trim()
 
   const results = useMemo<SearchResult[]>(() => {
-    if (trimmed.length === 0) return [...pages, ...QUICK_ACTIONS]
+    if (trimmed.length === 0) return [...pages, ...quickActions]
     const needle = trimmed.toLowerCase()
-    const shortcuts = [...pages, ...QUICK_ACTIONS].filter((item) =>
+    const shortcuts = [...pages, ...quickActions].filter((item) =>
       item.title.toLowerCase().includes(needle),
     )
     return [...shortcuts, ...records]
-  }, [trimmed, pages, records])
+  }, [trimmed, pages, quickActions, records])
 
   // ── ⌘K / Ctrl+K opens the search from anywhere ───────────────────────────
   useEffect(() => {

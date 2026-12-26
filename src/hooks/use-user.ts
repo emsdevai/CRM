@@ -1,6 +1,6 @@
 'use client'
 
-import { useEffect, useState, useCallback } from 'react'
+import { useEffect, useRef, useState, useCallback } from 'react'
 import type { User } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import type { Profile, Role } from '@/lib/types/database'
@@ -42,6 +42,7 @@ export function useUser(): UseUserReturn {
   const [profile, setProfile] = useState<Profile | null>(null)
   const [loading, setLoading] = useState(true)
   const [scopeIds, setScopeIds] = useState<string[]>([])
+  const loadedUserId = useRef<string | null>(null)
 
   const fetchProfile = useCallback(
     async (authUser: User) => {
@@ -107,6 +108,7 @@ export function useUser(): UseUserReturn {
 
       if (authUser) {
         setUser(authUser)
+        loadedUserId.current = authUser.id
         await fetchProfile(authUser)
       } else {
         setUser(null)
@@ -125,11 +127,17 @@ export function useUser(): UseUserReturn {
       if (!mounted) return
 
       if (session?.user) {
+        // Supabase announces the session again every time the browser tab is
+        // looked at. For the same person nothing changed: showing the loading
+        // state would take the page away and lose what was being typed.
+        if (loadedUserId.current === session.user.id) return
+        loadedUserId.current = session.user.id
         setUser(session.user)
         setLoading(true)
         await fetchProfile(session.user)
         setLoading(false)
       } else {
+        loadedUserId.current = null
         setUser(null)
         setProfile(null)
         setScopeIds([])

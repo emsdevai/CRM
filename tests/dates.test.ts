@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import {
+  isDay,
   addDays,
   addWorkingDays,
   daysBetween,
@@ -72,4 +73,9 @@ test('a missing or unreadable clock-in time falls back to 09:30', () => {
     assert.equal(isLateClockIn(new Date('2026-12-24T04:00:00Z'), setting), false)
     assert.equal(isLateClockIn(new Date('2026-12-24T04:01:00Z'), setting), true)
   }
+})
+
+test('only real calendar days are accepted', () => {
+  assert.equal(isDay('2028-02-29'), true)
+  for (const wrong of ['2026-02-29', '2026-13-01', '26-12-2026', '2026-12-26T00:00', '', null, 5]) assert.equal(isDay(wrong), false)
 })

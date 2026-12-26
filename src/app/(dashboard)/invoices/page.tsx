@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { IndianRupee, Receipt } from 'lucide-react'
+import { ExportButton } from '@/components/export/export-button'
 import { createClient } from '@/lib/supabase/server'
 import { getInvoices, getInvoiceStats } from '@/lib/actions/invoices'
 import { PageHeader } from '@/components/shared/page-header'
@@ -59,6 +60,7 @@ export default async function InvoicesPage({ searchParams }: PageProps) {
       <PageHeader
         title="Invoices"
         description="Track all invoices and payment status"
+        actions={<ExportButton dataset="invoices" />}
       />
 
       {/* ── Stats row ─────────────────────────────────────────────── */}

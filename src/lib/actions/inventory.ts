@@ -5,6 +5,7 @@ import { createServerClient } from '@supabase/ssr'
 import { revalidatePath } from 'next/cache'
 import type { Product, Profile, ProductInsert, ProductUpdate } from '@/lib/types/database'
 import { getCurrentUserProfile } from '@/lib/server/context'
+import { tabError } from '@/lib/server/access'
 import { writeShelfFields } from '@/lib/server/stock'
 
 // Service-role client — bypasses RLS (used for writes that the RLS policy
@@ -293,6 +294,10 @@ export async function createProduct(payload: Omit<ProductInsert, 'created_by'>):
     const { supabase, user, profile } = await getCurrentUserProfile()
     if (!user || !profile) return { data: null, error: 'Not authenticated' }
 
+    // Written with the service key, so the role's tabs are checked here.
+    const refused = await tabError('inventory')
+    if (refused) return { data: null, error: refused }
+
     // Salesperson can add products but cannot set cost price or margin
     const isSalesperson = profile.role === 'salesperson'
 
@@ -347,12 +352,10 @@ export async function updateProduct(
     // Salesperson-scoped fields never updated via form (isAdmin guard on form)
     const update: ProductUpdate = {
       ...payload,
-      barcode: payload.barcode || null,
-      image_url: payload.image_url || null,
-      description: payload.description || null,
-      category: payload.category || null,
-      subcategory: payload.subcategory || null,
-      family: payload.family || null,
+    }
+    // An empty box means "none". What was not sent stays as it is.
+    for (const key of ['barcode', 'image_url', 'description', 'category', 'subcategory', 'family'] as const) {
+      if (payload[key] !== undefined) update[key] = payload[key] || null
     }
 
     // role is already confirmed non-salesperson by the guard above;
@@ -412,6 +415,10 @@ export async function adjustStock(
     const { supabase, user, profile } = await getCurrentUserProfile()
     if (!user || !profile) return { data: null, error: 'Not authenticated' }
 
+    // Written with the service key, so the role's tabs are checked here.
+    const refused = await tabError('inventory')
+    if (refused) return { data: null, error: refused }
+
     // Fetch current stock first
     const { data: current, error: fetchErr } = await supabase
       .from('products')
@@ -446,6 +453,10 @@ export async function setReorderLevel(
   try {
     const { supabase, user, profile } = await getCurrentUserProfile()
     if (!user || !profile) return { data: null, error: 'Not authenticated' }
+
+    // Written with the service key, so the role's tabs are checked here.
+    const refused = await tabError('inventory')
+    if (refused) return { data: null, error: refused }
 
     const value = Math.floor(Number(level))
     if (!Number.isFinite(value) || value < 0) {
@@ -583,7 +594,8 @@ const CATEGORY_CODES: Record<string, string> = {
 export async function generateNextSku(category: string): Promise<string> {
   try {
     const supabase = await createClient()
-    const code = CATEGORY_CODES[category] ?? 'XX'
+    // A category the admin added uses its first two letters.
+    const code = CATEGORY_CODES[category] ?? (category.replace(/[^a-z]/gi, '').slice(0, 2).toUpperCase() || 'XX')
     const prefix = `JB-${code}-`
 
     // Find all SKUs with this prefix, get the highest number

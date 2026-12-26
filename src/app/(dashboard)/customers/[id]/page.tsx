@@ -18,6 +18,8 @@ import { cn } from '@/lib/utils'
 import { CustomerAdminActions } from '@/components/customers/customer-admin-actions'
 import type { Customer, Invoice, Lead, Profile } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
+import { getOrders } from '@/lib/actions/orders'
+import { OrderStageBadge } from '@/components/orders/order-bits'
 
 interface CustomerDetailPageProps {
   params: Promise<{ id: string }>
@@ -70,7 +72,8 @@ export default async function CustomerDetailPage({
   const invoiceIds = invoices.map(i => i.id)
   let productsByInvoice: Record<string, string[]> = {}
 
-  const [itemsResult, salespersonResult, leadResult] = await Promise.all([
+  // Nothing comes back for someone who does not have the Orders tab.
+  const [itemsResult, salespersonResult, leadResult, { data: customOrders }] = await Promise.all([
     invoiceIds.length > 0
       ? supabase.from('invoice_items').select('invoice_id, name').in('invoice_id', invoiceIds)
       : null,
@@ -80,6 +83,7 @@ export default async function CustomerDetailPage({
     customer.lead_id
       ? supabase.from('leads').select('*').eq('id', customer.lead_id).single()
       : null,
+    getOrders({ customerId: id }),
   ])
 
   ;((itemsResult?.data ?? []) as { invoice_id: string; name: string | null }[]).forEach((item) => {
@@ -345,6 +349,24 @@ export default async function CustomerDetailPage({
               </div>
             )}
           </div>
+
+          {customOrders.length > 0 && (
+            <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
+              <p className="px-4 py-3 border-b border-zinc-200 text-sm font-semibold text-zinc-800">Orders</p>
+              <ul className="divide-y divide-zinc-100">
+                {customOrders.map((order) => (
+                  <li key={order.id}>
+                    <Link href={`/orders/${order.id}`} className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-3 hover:bg-zinc-50">
+                      <span className="text-sm font-semibold text-blue-700">Order {order.order_no}</span>
+                      <span className="text-sm text-zinc-600">{formatDate(order.order_date)}</span>
+                      <span className="min-w-0 flex-1 basis-40 truncate text-sm text-zinc-700">{order.items}</span>
+                      <OrderStageBadge stage={order.stage} />
+                    </Link>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
 
           {/* Purchase History */}
           <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">

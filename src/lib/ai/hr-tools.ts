@@ -35,15 +35,15 @@ import { addDays, toISTDate, todayIST } from '@/lib/utils/dates'
 
 type Row = Record<string, any>
 
-interface HrTool<Schema extends z.ZodType> {
-  name: string
+interface HrTool<Schema extends z.ZodType, Name extends string = string> {
+  name: Name
   label: string
   description: string
   schema: Schema
   run: (ctx: SessionContext, input: z.output<Schema>) => Promise<unknown>
 }
 
-function defineTool<Schema extends z.ZodType>(tool: HrTool<Schema>): HrTool<Schema> {
+function defineTool<Schema extends z.ZodType, const Name extends string>(tool: HrTool<Schema, Name>): HrTool<Schema, Name> {
   return tool
 }
 

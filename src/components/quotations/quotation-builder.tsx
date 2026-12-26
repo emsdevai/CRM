@@ -39,6 +39,7 @@ import {
   getCustomItemCataloguePrice,
 } from '@/lib/actions/quotations'
 import { computeDocumentTotals } from '@/lib/document-totals'
+import { isDay, todayIST } from '@/lib/utils/dates'
 import { compressImage } from '@/lib/utils/compress-image'
 import { PhotoButtons } from '@/components/quotations/item-photo'
 import {
@@ -125,6 +126,10 @@ interface StoredDraft {
   charges: ChargesValue
   terms: string | null
   items: QuoteItem[]
+  /** Set only when it was changed; otherwise the quotation is dated the day it is saved. */
+  quotationDate?: string | null
+  /** A custom item being typed that has not been added yet. */
+  customForm?: CustomItemFormState | null
 }
 
 // =============================================================================
@@ -443,21 +448,22 @@ interface CustomItemFormState {
   gst_pct: string
 }
 
+const EMPTY_CUSTOM_ITEM: CustomItemFormState = {
+  name: '', description: '', image_url: '', unit_price: '', qty: '1', gst_pct: '18',
+}
+
+/** What is typed lives in the builder, which keeps it with the unfinished quotation. */
 function CustomItemForm({
+  form,
+  setForm,
   onAdd,
   onCancel,
 }: {
+  form: CustomItemFormState
+  setForm: (update: (form: CustomItemFormState) => CustomItemFormState) => void
   onAdd: (item: Pick<QuoteItem, 'name' | 'description' | 'image_url' | 'unit_price' | 'qty' | 'discount_pct' | 'gst_pct'>) => void
   onCancel: () => void
 }) {
-  const [form, setForm] = useState<CustomItemFormState>({
-    name: '',
-    description: '',
-    image_url: '',
-    unit_price: '',
-    qty: '1',
-    gst_pct: '18',
-  })
   const [error, setError] = useState('')
 
   function handleAdd() {
@@ -605,12 +611,20 @@ export default function QuotationBuilder({
   // ─── Notes ────────────────────────────────────────────────────────────────
   const [notes, setNotes] = useState('')
 
+  // ─── Date (null = today, whenever it is saved) ───────────────────────────
+  const [quotationDate, setQuotationDate] = useState<string | null>(null)
+
   // ─── Product search ───────────────────────────────────────────────────────
   const [productSearchOpen, setProductSearchOpen] = useState(false)
   const productAnchorRef = useRef<HTMLDivElement>(null)
 
   // ─── Custom item form ─────────────────────────────────────────────────────
-  const [showCustomForm, setShowCustomForm] = useState(false)
+  // null = closed
+  const [customForm, setCustomForm] = useState<CustomItemFormState | null>(null)
+  const updateCustomForm = useCallback(
+    (update: (form: CustomItemFormState) => CustomItemFormState) => setCustomForm((form) => (form ? update(form) : form)),
+    [],
+  )
 
   // ─── Line items ───────────────────────────────────────────────────────────
   const [items, setItems] = useState<QuoteItem[]>([])
@@ -690,7 +704,7 @@ export default function QuotationBuilder({
         (initialCustomerId && draft?.selectedCustomer?.id === initialCustomerId)
       if (draft && fresh && sameRecipient && Array.isArray(draft.items)) {
         const hasContent =
-          draft.items.length > 0 || Boolean(draft.notes) || Boolean(draft.selectedLead) || Boolean(draft.selectedCustomer)
+          draft.items.length > 0 || Boolean(draft.customForm) || Boolean(draft.quotationDate) || Boolean(draft.notes) || Boolean(draft.selectedLead) || Boolean(draft.selectedCustomer)
         if (hasContent) {
           setMode(draft.mode === 'customer' || draft.mode === 'walkin' ? draft.mode : 'lead')
           setSelectedLead(draft.selectedLead ?? null)
@@ -700,7 +714,9 @@ export default function QuotationBuilder({
           setCharges({ ...EMPTY_CHARGES, ...(draft.charges ?? {}) })
           setTerms(typeof draft.terms === 'string' ? draft.terms : null)
           setItems(draft.items.map((item) => recalcItem({ ...buildQuoteItem(), ...item })))
-          setDraftRestored(draft.items.length > 0)
+          setQuotationDate(isDay(draft.quotationDate) ? draft.quotationDate : null)
+          setCustomForm(draft.customForm ? { ...EMPTY_CUSTOM_ITEM, ...draft.customForm } : null)
+          setDraftRestored(draft.items.length > 0 || Boolean(draft.customForm))
         }
       }
     } catch {
@@ -710,30 +726,49 @@ export default function QuotationBuilder({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
+  const saveDraftRef = useRef<() => void>(() => {})
   useEffect(() => {
     if (!draftReady) return
-    const timer = setTimeout(() => {
+    const save = () => {
       try {
         const empty =
           items.length === 0 && !notes && !selectedLead && !selectedCustomer &&
-          !freightCharges && !charges.extraCharges && terms === null
+          !freightCharges && !charges.extraCharges && terms === null && !quotationDate && !customForm
         if (empty) {
           window.localStorage.removeItem(draftKey(userId))
           return
         }
         const draft: StoredDraft = {
           savedAt: Date.now(), mode, selectedLead, selectedCustomer, notes, freightCharges, charges, terms, items,
+          quotationDate, customForm,
         }
         window.localStorage.setItem(draftKey(userId), JSON.stringify(draft))
       } catch {
         // storage full or blocked: the form still works, it just is not kept
       }
-    }, 300)
+    }
+    saveDraftRef.current = save
+    const timer = setTimeout(save, 300)
     return () => clearTimeout(timer)
-  }, [draftReady, userId, mode, selectedLead, selectedCustomer, notes, freightCharges, charges, terms, items])
+  }, [draftReady, userId, mode, selectedLead, selectedCustomer, notes, freightCharges, charges, terms, items, quotationDate, customForm])
+
+  // Leaving (another page, tab or app) within that short wait must not lose the last words typed.
+  useEffect(() => {
+    const saveNow = () => saveDraftRef.current()
+    const onHidden = () => { if (document.visibilityState === 'hidden') saveNow() }
+    window.addEventListener('pagehide', saveNow)
+    document.addEventListener('visibilitychange', onHidden)
+    return () => {
+      window.removeEventListener('pagehide', saveNow)
+      document.removeEventListener('visibilitychange', onHidden)
+      saveNow()
+    }
+  }, [])
 
   function discardDraft() {
     setItems([])
+    setQuotationDate(null)
+    setCustomForm(null)
     setNotes('')
     setFreightCharges(0)
     setCharges(EMPTY_CHARGES)
@@ -824,7 +859,7 @@ export default function QuotationBuilder({
   ) => {
     const item = buildQuoteItem({ ...data, is_custom: true, product_id: null, sku: '' })
     setItems((prev) => [...prev, item])
-    setShowCustomForm(false)
+    setCustomForm(null)
     // A catalogue product typed in by hand is held to its catalogue price.
     void getCustomItemCataloguePrice(data.name)
       .then((price) => {
@@ -934,6 +969,9 @@ export default function QuotationBuilder({
     if (items.length === 0) {
       toast.error('Add at least one product or custom item'); return
     }
+    if (customForm?.name.trim()) {
+      toast.error(`"${customForm.name.trim()}" is typed but not added yet. Press Add Item, or Cancel it.`); return
+    }
 
     setSaving(asDraft ? 'draft' : 'submit')
 
@@ -960,6 +998,7 @@ export default function QuotationBuilder({
       customer_id: resolvedCustomerId,
       items: itemInputs,
       notes: notes || undefined,
+      quotation_date: quotationDate,
       freight_charges: freightCharges || undefined,
       ...chargesToInput(charges),
       terms: termsToInput(terms ?? standardTerms, standardTerms),
@@ -974,6 +1013,7 @@ export default function QuotationBuilder({
     }
 
     // Saved on the server: the copy kept in this browser is no longer needed.
+    saveDraftRef.current = () => {}
     try { window.localStorage.removeItem(draftKey(userId)) } catch { /* nothing to remove */ }
 
     toast.success(
@@ -1210,6 +1250,23 @@ export default function QuotationBuilder({
         )}
 
         <div>
+          <label htmlFor="quotation-date" className="block text-xs font-medium text-zinc-500 mb-1.5">
+            Quotation date
+          </label>
+          <input
+            id="quotation-date"
+            type="date"
+            value={quotationDate ?? todayIST()}
+            onChange={(e) => setQuotationDate(e.target.value && e.target.value !== todayIST() ? e.target.value : null)}
+            className={cn(
+              'w-44 px-3 py-2 text-sm rounded-lg border',
+              'border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-900 text-zinc-900 dark:text-zinc-100',
+              'focus:outline-none focus:ring-2 focus:ring-blue-500/20',
+            )}
+          />
+        </div>
+
+        <div>
           <label className="block text-xs font-medium text-zinc-500 mb-1.5">
             Notes (optional)
           </label>
@@ -1319,7 +1376,7 @@ export default function QuotationBuilder({
           <div className="relative flex items-center gap-2 flex-wrap" ref={productAnchorRef}>
             <button
               type="button"
-              onClick={() => { setProductSearchOpen(true); setShowCustomForm(false) }}
+              onClick={() => { setProductSearchOpen(true) }}
               className={cn(
                 'flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border transition-colors',
                 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300',
@@ -1343,7 +1400,7 @@ export default function QuotationBuilder({
             </button>
             <button
               type="button"
-              onClick={() => { setShowCustomForm(true); setProductSearchOpen(false) }}
+              onClick={() => { setCustomForm((form) => form ?? EMPTY_CUSTOM_ITEM); setProductSearchOpen(false) }}
               className={cn(
                 'flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium rounded-lg border transition-colors',
                 'border-zinc-200 dark:border-zinc-700 text-zinc-700 dark:text-zinc-300',
@@ -1355,10 +1412,12 @@ export default function QuotationBuilder({
             </button>
           </div>
 
-          {showCustomForm && (
+          {customForm && (
             <CustomItemForm
+              form={customForm}
+              setForm={updateCustomForm}
               onAdd={addCustomItem}
-              onCancel={() => setShowCustomForm(false)}
+              onCancel={() => setCustomForm(null)}
             />
           )}
         </div>

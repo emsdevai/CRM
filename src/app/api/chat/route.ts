@@ -3,8 +3,11 @@ import { aiProvider, NOT_SWITCHED_ON } from '@/lib/ai/provider'
 import { z } from 'zod'
 import { ASSISTANT_INSTRUCTIONS, buildSessionContext } from '@/lib/ai/system-prompt'
 import { runAssistantTurn, type AssistantTurnUsage } from '@/lib/ai/openai-chat'
-import { ASSISTANT_TOOLS, runAssistantTool, toolLabel } from '@/lib/ai/tools'
+import { cleanReplyLanguage } from '@/lib/ai/reply-language'
+import { assistantTools, runAssistantTool, toolLabel } from '@/lib/ai/tools'
 import { getSessionContext, isMissingRelationError } from '@/lib/server/context'
+import { getCurrentAccess, NO_TAB_ACCESS } from '@/lib/server/access'
+import { getLists } from '@/lib/server/lists'
 import { todayIST } from '@/lib/utils/dates'
 
 // The assistant may make several tool round-trips before it answers.
@@ -33,6 +36,8 @@ const bodySchema = z.object({
     )
     .min(1)
     .max(60),
+  /** The language chosen in the panel; empty = the language of the question. */
+  replyLanguage: z.string().max(200).nullish(),
 })
 
 /** Events sent to the browser, one JSON object per line. */
@@ -67,6 +72,9 @@ export async function POST(request: Request) {
   // ── Who is asking ──────────────────────────────────────────────────────────
   const ctx = await getSessionContext()
   if (!ctx) return json({ error: 'Please sign in again.' }, 401)
+
+  const current = await getCurrentAccess()
+  if (!current) return json({ error: NO_TAB_ACCESS }, 403)
 
   const provider = aiProvider()
   if (!provider) return json({ error: NOT_SWITCHED_ON }, 503)
@@ -104,7 +112,13 @@ export async function POST(request: Request) {
   }
 
   // ── Stream the answer ──────────────────────────────────────────────────────
-  const system = `${ASSISTANT_INSTRUCTIONS}\n\n${buildSessionContext(ctx.profile, todayIST())}`
+  const system = `${ASSISTANT_INSTRUCTIONS}\n\n${buildSessionContext({
+    profile: ctx.profile,
+    access: current.access,
+    lists: await getLists(),
+    replyLanguage: cleanReplyLanguage(parsed.data.replyLanguage),
+    today: todayIST(),
+  })}`
 
   const encoder = new TextEncoder()
   const abort = new AbortController()
@@ -131,7 +145,7 @@ export async function POST(request: Request) {
           reasoningEffort: REASONING_EFFORT,
           system,
           history,
-          tools: ASSISTANT_TOOLS,
+          tools: assistantTools(current.access),
           // Tools read through the caller's own session, so row-level security applies.
           runTool: (name, input) => runAssistantTool(ctx, name, input),
           onText: (delta) => send({ type: 'text', delta }),

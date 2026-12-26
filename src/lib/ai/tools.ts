@@ -3,12 +3,16 @@ import 'server-only'
 import type { AssistantTool as AssistantToolDefinition, ToolOutcome } from '@/lib/ai/openai-chat'
 import { z } from 'zod'
 import { revalidatePath } from 'next/cache'
-import { FURNITURE_CATEGORIES, LEAD_SOURCES, LEAD_STAGES, PAYMENT_STATUSES, QUOTATION_STAGES } from '@/lib/constants'
+import { LEAD_STAGES, PAYMENT_STATUSES, QUOTATION_STAGES } from '@/lib/constants'
 import { cleanLeadDraft } from '@/lib/ai/lead-draft'
 import { canEditLead, LEAD_VIEW_ONLY_MESSAGE } from '@/lib/lead-access'
 import { getStaffDirectory } from '@/lib/server/staff-directory'
 import { WRITE_TOOLS } from '@/lib/ai/write-tools'
 import { HR_TOOLS } from '@/lib/ai/hr-tools'
+import { SETUP_TOOLS } from '@/lib/ai/setup-tools'
+import { canOpenAny, type Access, type TabKey } from '@/lib/access'
+import { getCurrentAccess, NO_TAB_ACCESS } from '@/lib/server/access'
+import { getLists } from '@/lib/server/lists'
 import { DELIVERY_STATUSES, daysUntilDue, getDeliveryBucket } from '@/lib/delivery'
 import { quotationLabel } from '@/lib/quotation'
 import type { SessionContext } from '@/lib/server/context'
@@ -30,7 +34,8 @@ import {
 //   • The lookup tools in this file are read-only. What the assistant can
 //     change: leads (create_lead, update_lead, here) and customers, quotations,
 //     invoices and products (lib/ai/write-tools.ts), leave and attendance
-//     (lib/ai/hr-tools.ts). Those go through the same
+//     (lib/ai/hr-tools.ts), orders and the drop-down lists (setup-tools.ts).
+//     Those go through the same
 //     rules as the screens, and the assistant can never delete anything.
 //   • Runs on the caller's own Supabase session, so Row Level Security applies,
 //     and additionally filters by `ctx.scopeIds` (own / team / everything).
@@ -134,8 +139,8 @@ function shapeDelivery(row: DeliveryRow, today: string) {
 // Tool implementations
 // -----------------------------------------------------------------------------
 
-interface AssistantTool<Schema extends z.ZodType> {
-  name: string
+interface AssistantTool<Schema extends z.ZodType, Name extends string = string> {
+  name: Name
   /** Shown to the user while the tool runs. */
   label: string
   description: string
@@ -143,7 +148,7 @@ interface AssistantTool<Schema extends z.ZodType> {
   run: (ctx: SessionContext, input: z.output<Schema>) => Promise<unknown>
 }
 
-function defineTool<Schema extends z.ZodType>(tool: AssistantTool<Schema>): AssistantTool<Schema> {
+function defineTool<Schema extends z.ZodType, const Name extends string>(tool: AssistantTool<Schema, Name>): AssistantTool<Schema, Name> {
   return tool
 }
 
@@ -829,7 +834,13 @@ const searchProducts = defineTool({
 // Tools that change data — leads only
 // -----------------------------------------------------------------------------
 
-const LEAD_CATEGORY_VALUES = FURNITURE_CATEGORIES.map((category) => category.value) as [string, ...string[]]
+// Checked against the admin's lists in run(): cleanLeadDraft drops anything else.
+const categoryNames = z.array(z.string().trim().max(60)).max(20).optional()
+const sourceName = z.string().trim().max(60).optional()
+const leadChoices = async () => {
+  const lists = await getLists()
+  return [lists.categories.map((category) => category.name), lists.leadSources] as const
+}
 
 /** The same rule as the lead screens: admin, the assigned person, or their manager. */
 function canChangeLead(ctx: SessionContext, assignedTo: string | null | undefined): boolean {
@@ -856,15 +867,15 @@ const createLead = defineTool({
       city: z.string().trim().max(80).optional(),
       state: z.string().trim().max(80).optional(),
       address: z.string().trim().max(300).optional().describe('Locality or street, if mentioned.'),
-      source: z.enum(LEAD_SOURCES).optional().describe('How the lead came in, only if the user said so. A person who came to the showroom is "Walk-in".'),
-      interested_categories: z.array(z.enum(LEAD_CATEGORY_VALUES)).max(8).optional().describe('Rooms the wanted furniture belongs to, e.g. a sofa is "Living Room".'),
+      source: sourceName.describe('One of the lead sources in "Lists of this shop". How the lead came in, only if the user said so. A person who came to the showroom is "Walk-in".'),
+      interested_categories: categoryNames.describe('Categories from "Lists of this shop". Rooms the wanted furniture belongs to, e.g. a sofa is "Living Room".'),
       estimated_value: z.number().positive().max(1e9).optional().describe('Budget in rupees ("50 hazaar" = 50000, "dedh lakh" = 150000). Only if mentioned.'),
       notes: z.string().trim().max(600).optional().describe('One or two short sentences in English: the product wanted, size, colour, timeline, follow-up asked for.'),
       allow_duplicate: z.boolean().optional().describe('true only after the user has been told a lead with this phone exists and still wants a new one.'),
     })
     .strict(),
   async run(ctx, input) {
-    const draft = cleanLeadDraft(input, LEAD_CATEGORY_VALUES, LEAD_SOURCES)
+    const draft = cleanLeadDraft(input, ...(await leadChoices()))
     if (!draft.name || draft.name.length < 2) {
       return { error: 'A name is needed to create the lead. Ask the user for it.' }
     }
@@ -956,8 +967,8 @@ const updateLead = defineTool({
       address: z.string().trim().max(300).optional(),
       city: z.string().trim().max(80).optional(),
       state: z.string().trim().max(80).optional(),
-      source: z.enum(LEAD_SOURCES).optional(),
-      interested_categories: z.array(z.enum(LEAD_CATEGORY_VALUES)).max(8).optional().describe('The full new list of rooms.'),
+      source: sourceName.describe('One of the lead sources in "Lists of this shop".'),
+      interested_categories: categoryNames.describe('The full new list, from the categories in "Lists of this shop".'),
       estimated_value: z.number().positive().max(1e9).optional().describe('Budget in rupees.'),
       note: z.string().trim().min(1).max(1000).optional().describe('Note to add to the lead history. Keep the user\'s own wording and language; do not translate it.'),
     })
@@ -966,7 +977,7 @@ const updateLead = defineTool({
     const { lead_id: _leadId, stage: _stage, note: _note, ...detailInput } = input
     const details: Row = {}
     if (Object.values(detailInput).some((value) => value !== undefined)) {
-      const clean = cleanLeadDraft(detailInput, LEAD_CATEGORY_VALUES, LEAD_SOURCES)
+      const clean = cleanLeadDraft(detailInput, ...(await leadChoices()))
       if (detailInput.phone !== undefined && !clean.phone) {
         return { error: `"${detailInput.phone}" is not a complete phone number (10 digits needed). Nothing was changed.` }
       }
@@ -1030,6 +1041,7 @@ const TOOLS = [
   updateLead,
   ...WRITE_TOOLS,
   ...HR_TOOLS,
+  ...SETUP_TOOLS,
   getBusinessOverview,
   getDeliveries,
   getSalesSummary,
@@ -1044,11 +1056,57 @@ const TOOLS_BY_NAME = new Map<string, AssistantTool<z.ZodType>>(
   TOOLS.map((tool) => [tool.name, tool as unknown as AssistantTool<z.ZodType>]),
 )
 
+/** The tabs a tool belongs to: a person may use it when they have any of them. */
+const TOOL_TABS: Record<(typeof TOOLS)[number]['name'], readonly TabKey[] | 'admin'> = {
+  create_lead: ['leads'],
+  update_lead: ['leads'],
+  search_leads: ['leads', 'quotations'],
+  create_customer: ['customers', 'quotations'],
+  update_customer: ['customers'],
+  search_customers: ['customers', 'quotations', 'invoices'],
+  get_quotation: ['quotations'],
+  create_quotation: ['quotations', 'scan'],
+  update_quotation: ['quotations'],
+  quotation_action: ['quotations'],
+  search_quotations: ['quotations'],
+  update_invoice: ['invoices', 'deliveries'],
+  search_invoices: ['invoices'],
+  send_on_whatsapp: ['quotations', 'invoices'],
+  create_product: ['inventory'],
+  update_product: ['inventory'],
+  search_products: ['inventory', 'catalog', 'scan', 'quotations'],
+  get_deliveries: ['deliveries'],
+  get_sales_summary: ['dashboard', 'analytics', 'invoices'],
+  get_business_overview: ['dashboard'],
+  get_my_hr: ['hr'],
+  get_team_hr: ['hr'],
+  apply_leave: ['hr'],
+  cancel_leave: ['hr'],
+  review_leave: ['hr'],
+  set_leave_balance: ['hr'],
+  mark_attendance: ['hr'],
+  search_orders: ['orders'],
+  get_order: ['orders'],
+  update_order: ['orders'],
+  change_list: 'admin',
+}
+
+function mayUse(access: Access, name: string): boolean {
+  const tabs = TOOL_TABS[name as keyof typeof TOOL_TABS]
+  if (!tabs) return false
+  return tabs === 'admin' ? access.role === 'admin' : canOpenAny(access, tabs)
+}
+
 /** Tool definitions (name, description, JSON Schema for the arguments). */
-export const ASSISTANT_TOOLS: AssistantToolDefinition[] = TOOLS.map((tool) => {
+const DEFINITIONS: AssistantToolDefinition[] = TOOLS.map((tool) => {
   const { $schema: _ignored, ...schema } = z.toJSONSchema(tool.schema, { io: 'input' }) as Record<string, unknown>
   return { name: tool.name, description: tool.description, parameters: schema }
 })
+
+/** Only the tools of the tabs this person has. */
+export function assistantTools(access: Access): AssistantToolDefinition[] {
+  return DEFINITIONS.filter((tool) => mayUse(access, tool.name))
+}
 
 export function toolLabel(name: string): string {
   return TOOLS_BY_NAME.get(name)?.label ?? 'Checking the CRM'
@@ -1064,6 +1122,9 @@ export async function runAssistantTool(
 ): Promise<ToolOutcome> {
   const tool = TOOLS_BY_NAME.get(name)
   if (!tool) return { content: JSON.stringify({ error: `Unknown tool "${name}".` }), isError: true }
+
+  const current = await getCurrentAccess()
+  if (!current || !mayUse(current.access, name)) return { content: JSON.stringify({ error: NO_TAB_ACCESS }), isError: true }
 
   const parsed = tool.schema.safeParse(rawInput ?? {})
   if (!parsed.success) {

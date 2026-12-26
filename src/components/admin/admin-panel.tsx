@@ -2,7 +2,7 @@
 
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { Download, Edit2, Plus, Save, X, Check, Package, Users, Percent, Building2, Trash2 } from 'lucide-react'
+import { Download, Edit2, Plus, Save, X, Check, Users, Percent, Building2, Trash2, ShieldCheck, ListChecks, ClipboardList } from 'lucide-react'
 import * as Tabs from '@radix-ui/react-tabs'
 import * as Dialog from '@radix-ui/react-dialog'
 import { useForm } from 'react-hook-form'
@@ -11,12 +11,13 @@ import { z } from 'zod'
 import { cn, formatCurrency, getInitials, getRoleColor } from '@/lib/utils'
 import { RoleBadge } from '@/components/shared/role-badge'
 import { TeamMemberForm } from '@/components/admin/team-member-form'
+import { DataTab } from '@/components/export/data-tab'
+import { ListsTab } from '@/components/admin/lists-tab'
+import { RolesTab } from '@/components/admin/roles-tab'
+import { OrdersTab } from '@/components/admin/orders-tab'
 import {
   updateDiscountRule,
   updateBusinessSettings,
-  exportProductsCsv,
-  exportLeadsCsv,
-  exportInvoicesCsv,
   deleteTeamMember,
 } from '@/lib/actions/admin'
 import type { Profile, DiscountRule, Role } from '@/lib/types/database'
@@ -30,6 +31,8 @@ interface AdminPanelProps {
   businessSettings: Record<string, unknown>
   currentUserId: string
   managers: Array<{ id: string; name: string | null; role: Role }>
+  /** The roles an admin made. */
+  roles: { id: string; name: string; base_role: Role }[]
 }
 
 // ---------------------------------------------------------------------------
@@ -106,10 +109,12 @@ function TabTrigger({ value, icon: Icon, label, fullLabel }: { value: string; ic
 function TeamTab({
   members,
   managers,
+  roles,
   currentUserId,
 }: {
   members: AdminPanelProps['teamMembers']
   managers: AdminPanelProps['managers']
+  roles: AdminPanelProps['roles']
   currentUserId: string
 }) {
   const [dialogOpen, setDialogOpen] = useState(false)
@@ -192,7 +197,7 @@ function TeamTab({
                     </div>
                   </td>
                   <td className="px-4 py-3">
-                    <RoleBadge role={member.role} />
+                    <RoleBadge role={member.role} name={member.role === 'admin' ? undefined : roles.find((r) => r.id === member.custom_role_id)?.name} />
                   </td>
                   <td className="px-4 py-3 hidden md:table-cell">
                     <span className="text-sm text-zinc-600">
@@ -290,6 +295,7 @@ function TeamTab({
                 mode={editMember ? 'edit' : 'create'}
                 member={editMember ?? undefined}
                 managers={managers}
+                roles={roles}
                 currentUserId={currentUserId}
                 onSuccess={handleSuccess}
                 onCancel={() => setDialogOpen(false)}
@@ -747,111 +753,6 @@ function SettingsTab({ settings }: { settings: Record<string, unknown> }) {
 }
 
 // ---------------------------------------------------------------------------
-// DataTab
-// ---------------------------------------------------------------------------
-function DataTab() {
-  const [loading, setLoading] = useState<string | null>(null)
-
-  async function handleExport(type: 'products' | 'leads' | 'invoices') {
-    setLoading(type)
-    try {
-      let result: { data: string | null; error: string | null }
-      let filename: string
-
-      if (type === 'products') {
-        result = await exportProductsCsv()
-        filename = 'products.csv'
-      } else if (type === 'leads') {
-        result = await exportLeadsCsv()
-        filename = 'leads.csv'
-      } else {
-        result = await exportInvoicesCsv()
-        filename = 'invoices.csv'
-      }
-
-      if (result.error || !result.data) {
-        toast.error(result.error ?? 'Export failed')
-        return
-      }
-
-      // Trigger browser download
-      const blob = new Blob([result.data], { type: 'text/csv;charset=utf-8;' })
-      const url = URL.createObjectURL(blob)
-      const a = document.createElement('a')
-      a.href = url
-      a.download = filename
-      document.body.appendChild(a)
-      a.click()
-      document.body.removeChild(a)
-      URL.revokeObjectURL(url)
-      toast.success(`${filename} downloaded`)
-    } finally {
-      setLoading(null)
-    }
-  }
-
-  const exports = [
-    {
-      id: 'products',
-      label: 'Export Products',
-      description: 'All products with pricing, stock, and category information',
-      icon: Package,
-    },
-    {
-      id: 'leads',
-      label: 'Export Leads',
-      description: 'All leads with stage, source, and assignment details',
-      icon: Users,
-    },
-    {
-      id: 'invoices',
-      label: 'Export Invoices',
-      description: 'All invoices with customer, salesperson, and payment details',
-      icon: Download,
-    },
-  ] as const
-
-  return (
-    <div className="space-y-4">
-      <p className="text-sm text-zinc-500">
-        Download complete data exports in CSV format for offline analysis or reporting.
-      </p>
-
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-        {exports.map(({ id, label, description, icon: Icon }) => (
-          <div key={id} className="bg-white rounded-xl border border-zinc-200 p-5">
-            <div className="flex items-center gap-3 mb-3">
-              <div className="w-9 h-9 bg-blue-50 rounded-lg flex items-center justify-center">
-                <Icon className="w-4 h-4 text-blue-700" />
-              </div>
-              <h3 className="text-sm font-semibold text-zinc-900">{label}</h3>
-            </div>
-            <p className="text-xs text-zinc-400 mb-4 leading-relaxed">{description}</p>
-            <button
-              onClick={() => handleExport(id)}
-              disabled={loading !== null}
-              className={cn(
-                'w-full flex items-center justify-center gap-2',
-                'px-4 py-2 text-sm font-medium rounded-lg transition-colors',
-                'border border-zinc-300 text-zinc-700 hover:bg-zinc-50',
-                'disabled:opacity-50',
-              )}
-            >
-              {loading === id ? (
-                <span className="w-4 h-4 border-2 border-zinc-400 border-t-transparent rounded-full animate-spin" />
-              ) : (
-                <Download className="w-4 h-4" />
-              )}
-              Download CSV
-            </button>
-          </div>
-        ))}
-      </div>
-    </div>
-  )
-}
-
-// ---------------------------------------------------------------------------
 // AdminPanel — main export
 // ---------------------------------------------------------------------------
 export function AdminPanel({
@@ -860,12 +761,16 @@ export function AdminPanel({
   businessSettings,
   currentUserId,
   managers,
+  roles,
 }: AdminPanelProps) {
   return (
     <Tabs.Root defaultValue="team" className="space-y-5">
       {/* Tab list */}
       <Tabs.List className="bg-zinc-100 rounded-xl p-1 flex gap-1 overflow-x-auto scrollbar-none">
-        <TabTrigger value="team" icon={Users} label="Team" fullLabel="Team Management" />
+        <TabTrigger value="team" icon={Users} label="Team" fullLabel="Team" />
+        <TabTrigger value="roles" icon={ShieldCheck} label="Roles" />
+        <TabTrigger value="lists" icon={ListChecks} label="Lists" />
+        <TabTrigger value="orders" icon={ClipboardList} label="Orders" />
         <TabTrigger value="discounts" icon={Percent} label="Discounts" fullLabel="Discount Rules" />
         <TabTrigger value="settings" icon={Building2} label="Settings" fullLabel="Business Settings" />
         <TabTrigger value="data" icon={Download} label="Reports" fullLabel="Data & Reports" />
@@ -876,8 +781,19 @@ export function AdminPanel({
         <TeamTab
           members={teamMembers}
           managers={managers}
+          roles={roles}
           currentUserId={currentUserId}
         />
+      </Tabs.Content>
+
+      <Tabs.Content value="roles" className="focus:outline-none">
+        <RolesTab />
+      </Tabs.Content>
+      <Tabs.Content value="lists" className="focus:outline-none">
+        <ListsTab />
+      </Tabs.Content>
+      <Tabs.Content value="orders" className="focus:outline-none">
+        <OrdersTab />
       </Tabs.Content>
 
       {/* Discounts */}

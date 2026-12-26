@@ -2,7 +2,8 @@ import OpenAI from 'openai'
 import { aiProvider, NOT_SWITCHED_ON } from '@/lib/ai/provider'
 import { z } from 'zod'
 import { getSessionContext, isMissingRelationError } from '@/lib/server/context'
-import { FURNITURE_CATEGORIES, LEAD_SOURCES } from '@/lib/constants'
+import { tabError } from '@/lib/server/access'
+import { getLists } from '@/lib/server/lists'
 import {
   LEAD_DRAFT_MAX_INPUT,
   cleanLeadDraft,
@@ -27,6 +28,8 @@ const json = (body: unknown, status: number) =>
 export async function POST(request: Request) {
   const ctx = await getSessionContext()
   if (!ctx) return json({ error: 'Please sign in again.' }, 401)
+  const refused = await tabError('leads')
+  if (refused) return json({ error: refused }, 403)
 
   const provider = aiProvider()
   if (!provider) return json({ error: NOT_SWITCHED_ON }, 503)
@@ -50,8 +53,9 @@ export async function POST(request: Request) {
     return json({ error: `You have reached today's limit of ${DAILY_LIMIT} AI requests. It resets at midnight.` }, 429)
   }
 
-  const categories = FURNITURE_CATEGORIES.map((category) => category.value)
-  const sources = [...LEAD_SOURCES]
+  const lists = await getLists()
+  const categories = lists.categories.map((category) => category.name)
+  const sources = lists.leadSources
 
   try {
     const completion = await provider.client.chat.completions.create(

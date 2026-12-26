@@ -52,8 +52,8 @@ const STEPS: { title: string; text: string; mock: ReactNode }[] = [
     ),
   },
   {
-    title: 'The stock is held',
-    text: 'The moment a quotation is sent, its pieces are kept aside, so the same sofa is not promised to two customers. Cancel it and they are free again.',
+    title: 'Stock stays true',
+    text: 'A quotation never blocks a piece. The moment the invoice is made, its pieces leave the stock count, so everyone sees what is really left.',
     mock: (
       <div className="hm-mock grid grid-cols-2 gap-3 p-4">
         <div>

@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { AlertTriangle, CalendarClock, CheckCircle2, Clock, Phone, Truck } from 'lucide-react'
+import { ExportButton } from '@/components/export/export-button'
 import { PageHeader } from '@/components/shared/page-header'
 import { PaymentBadge } from '@/components/shared/status-badge'
 import { DeliveryEditor } from '@/components/deliveries/delivery-editor'
@@ -193,6 +194,7 @@ export default async function DeliveriesPage({ searchParams }: PageProps) {
       <PageHeader
         title="Deliveries"
         description="Every confirmed order, when it is due, and what is running late"
+        actions={<ExportButton dataset="deliveries" />}
       />
 
       {summary.setupRequired && (

@@ -4,7 +4,7 @@ import { getQuotationById } from '@/lib/actions/quotations'
 import { PageHeader } from '@/components/shared/page-header'
 import { QuotationEditForm } from '@/components/quotations/quotation-edit-form'
 import type { QuotationItem } from '@/lib/types/database'
-import { quotationLabel } from '@/lib/quotation'
+import { quotationDay, quotationLabel } from '@/lib/quotation'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 import { getDocumentDefaults } from '@/lib/server/company'
 
@@ -46,6 +46,7 @@ export default async function QuotationEditPage({ params }: PageProps) {
         quotationId={id}
         initialTitle={(quotation as any).title ?? ''}
         initialNotes={quotation.notes ?? ''}
+        initialDate={quotationDay(quotation)}
         initialStage={quotation.stage}
         initialFreightCharges={quotation.freight_charges ?? 0}
         initialLeadId={lead?.id ?? null}

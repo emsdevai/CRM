@@ -5,8 +5,10 @@ import { z } from 'zod'
 import { readSendTarget, sendPath } from '@/lib/server/document-send'
 import { displayWhatsappNumber } from '@/lib/whatsapp'
 import { cleanLeadDraft } from '@/lib/ai/lead-draft'
-import { FURNITURE_CATEGORIES, PAYMENT_STATUSES } from '@/lib/constants'
+import { PAYMENT_STATUSES } from '@/lib/constants'
 import { DELIVERY_STATUSES } from '@/lib/delivery'
+import type { Lists } from '@/lib/lists'
+import { getLists } from '@/lib/server/lists'
 import { quotationLabel } from '@/lib/quotation'
 import type { SessionContext } from '@/lib/server/context'
 import { createWalkInCustomer, updateCustomer } from '@/lib/actions/customers'
@@ -35,19 +37,32 @@ import {
 
 type Row = Record<string, any>
 
-export interface WriteTool<Schema extends z.ZodType> {
-  name: string
+export interface WriteTool<Schema extends z.ZodType, Name extends string = string> {
+  name: Name
   label: string
   description: string
   schema: Schema
   run: (ctx: SessionContext, input: z.output<Schema>) => Promise<unknown>
 }
 
-function defineTool<Schema extends z.ZodType>(tool: WriteTool<Schema>): WriteTool<Schema> {
+function defineTool<Schema extends z.ZodType, const Name extends string>(tool: WriteTool<Schema, Name>): WriteTool<Schema, Name> {
   return tool
 }
 
-const CATEGORY_VALUES = FURNITURE_CATEGORIES.map((category) => category.value) as [string, ...string[]]
+const categoryField = z.string().trim().min(1).max(60)
+
+/** The category as it is spelled in the shop's list, or what to tell the assistant. */
+function findCategory(lists: Lists, typed: string): { category: Lists['categories'][number]; error?: undefined } | { category?: undefined; error: string } {
+  const category = lists.categories.find((entry) => entry.name.toLowerCase() === typed.toLowerCase())
+  return category
+    ? { category }
+    : { error: `There is no category "${typed}". The categories are: ${lists.categories.map((entry) => entry.name).join(', ')}. Nothing was saved.` }
+}
+
+/** A subcategory spelled as in the list; one that is not in the list is kept as said. */
+const findSubcategory = (category: Lists['categories'][number], typed: string) =>
+  category.subcategories.find((name) => name.toLowerCase() === typed.toLowerCase()) ?? typed
+
 const PAYMENT_MODES = ['Cash', 'UPI', 'Card', 'Bank Transfer'] as const
 
 const money = (value: unknown) => Math.round((Number(value) || 0) * 100) / 100
@@ -500,7 +515,7 @@ const quotationAction = defineTool({
   name: 'quotation_action',
   label: 'Updating the quotation',
   description:
-    'Approves or rejects a quotation that is waiting for approval (managers and admins), cancels a quotation the customer is not going ahead with (it is closed and the stock it was holding goes back to inventory), or converts a Sent quotation into an invoice (the order is confirmed: an invoice number is issued and its stock is sold). Only when the user clearly asked for exactly this on one specific quotation.',
+    'Approves or rejects a quotation that is waiting for approval (managers and admins), cancels a quotation the customer is not going ahead with (it is closed), or converts a Sent quotation into an invoice (the order is confirmed: an invoice number is issued and its stock goes down). Only when the user clearly asked for exactly this on one specific quotation.',
   schema: z
     .object({
       quotation_id: numberOrIdField('quotation_id', '57/26-27'),
@@ -636,30 +651,33 @@ const createProductTool = defineTool({
   schema: z
     .object({
       name: z.string().trim().min(2).max(200),
-      category: z.enum(CATEGORY_VALUES).describe('Room the product belongs to.'),
-      subcategory: z.string().trim().max(80).optional(),
+      category: categoryField.describe('One of the categories in "Lists of this shop".'),
+      subcategory: z.string().trim().max(60).optional().describe('One of that category\'s subcategories, if the user said which.'),
       price: z.number().positive().max(1e9).describe('Selling price of one piece before GST, in rupees.'),
       cost: z.number().min(0).max(1e9).optional().describe('Cost price, only if the user stated it.'),
-      gst_pct: z.number().min(0).max(100).optional().describe('GST %, default 18.'),
+      gst_pct: z.number().min(0).max(100).optional().describe('GST %, only if the user said it. The category has its own starting rate.'),
       stock: z.number().int().min(0).max(1e6).optional().describe('Pieces in stock now, default 0.'),
       hsn_code: z.string().trim().regex(/^\d{4,8}$/, 'An HSN code has 4 to 8 digits').optional(),
       description: z.string().trim().max(1000).optional().describe('Size, material, colour and similar.'),
     })
     .strict(),
   async run(_ctx, input) {
-    const sku = await generateNextSku(input.category)
+    const found = findCategory(await getLists(), input.category)
+    if (found.error !== undefined) return { error: found.error }
+    const { category } = found
+    const sku = await generateNextSku(category.name)
     const result = await createProduct({
       sku,
       barcode: null,
       hsn_code: input.hsn_code ?? null,
       name: input.name,
-      category: input.category,
-      subcategory: input.subcategory ?? null,
+      category: category.name,
+      subcategory: input.subcategory ? findSubcategory(category, input.subcategory) : null,
       family: null,
       type: 'existing',
       cost: input.cost ?? null,
       price: input.price,
-      gst_pct: input.gst_pct ?? 18,
+      gst_pct: input.gst_pct ?? category.gst,
       margin_pct: null,
       stock: input.stock ?? 0,
       reorder_level: 5,
@@ -689,7 +707,7 @@ const updateProductTool = defineTool({
   name: 'update_product',
   label: 'Updating the product',
   description:
-    'Changes a product: name, price, GST %, description, HSN code, category, reorder level; and / or its stock — stock_change adds or removes pieces (+5, -2), stock_set_to sets the exact count. Managers and admins only. Needs the product_id from search_products.',
+    'Changes a product: name, price, GST %, description, HSN code, category, subcategory, reorder level; and / or its stock — stock_change adds or removes pieces (+5, -2), stock_set_to sets the exact count. Managers and admins only. Needs the product_id from search_products.',
   schema: z
     .object({
       product_id: idField('product_id'),
@@ -698,7 +716,8 @@ const updateProductTool = defineTool({
       gst_pct: z.number().min(0).max(100).optional(),
       description: z.string().trim().max(1000).optional(),
       hsn_code: z.string().trim().regex(/^\d{4,8}$/).optional(),
-      category: z.enum(CATEGORY_VALUES).optional(),
+      category: categoryField.optional().describe('One of the categories in "Lists of this shop".'),
+      subcategory: z.string().trim().max(60).optional().describe('One of that category\'s subcategories.'),
       reorder_level: z.number().int().min(0).max(1e6).optional(),
       stock_change: z.number().int().min(-1e6).max(1e6).optional().describe('Pieces to add (positive) or remove (negative).'),
       stock_set_to: z.number().int().min(0).max(1e6).optional().describe('Exact stock count after a physical count.'),
@@ -711,7 +730,7 @@ const updateProductTool = defineTool({
     }
     const { data: current } = await ctx.supabase
       .from('products')
-      .select('id, name, barcode, image_url, description, category, subcategory, family, stock')
+      .select('id, name, category, stock')
       .eq('id', input.product_id)
       .maybeSingle()
     if (!current) return { error: 'Product not found.' }
@@ -719,22 +738,25 @@ const updateProductTool = defineTool({
     const done: string[] = []
 
     const details: Row = {}
-    for (const key of ['name', 'price', 'gst_pct', 'description', 'hsn_code', 'category', 'reorder_level'] as const) {
+    for (const key of ['name', 'price', 'gst_pct', 'description', 'hsn_code', 'category', 'subcategory', 'reorder_level'] as const) {
       if (input[key] !== undefined) details[key] = input[key]
     }
+    if (input.category !== undefined || input.subcategory !== undefined) {
+      const lists = await getLists()
+      if (input.category !== undefined) {
+        const found = findCategory(lists, input.category)
+        if (found.error !== undefined) return { error: found.error }
+        details.category = found.category.name
+        // A subcategory of the old category would be wrong in the new one.
+        if (input.subcategory === undefined && found.category.name !== product.category) details.subcategory = null
+      }
+      const category = lists.categories.find((entry) => entry.name === (details.category ?? product.category))
+      if (input.subcategory !== undefined && category) details.subcategory = findSubcategory(category, input.subcategory)
+    }
     if (Object.keys(details).length > 0) {
-      // The form's action blanks these when they are not sent, so the current values go back with it.
-      const result = await updateProduct(input.product_id, {
-        barcode: product.barcode,
-        image_url: product.image_url,
-        description: product.description,
-        category: product.category,
-        subcategory: product.subcategory,
-        family: product.family,
-        ...details,
-      })
+      const result = await updateProduct(input.product_id, details)
       if (result.error) return { error: `The product could not be changed: ${result.error}` }
-      done.push(...Object.entries(details).map(([key, value]) => `${key.replace(/_/g, ' ')} → ${value}`))
+      done.push(...Object.entries(details).map(([key, value]) => `${key.replace(/_/g, ' ')} → ${value ?? 'empty'}`))
     }
 
     const delta =

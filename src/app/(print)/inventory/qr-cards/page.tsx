@@ -1,5 +1,6 @@
 import { redirect } from 'next/navigation'
 import type { Metadata } from 'next'
+import { requireTab } from '@/lib/server/access'
 import { getCurrentUserProfile } from '@/lib/server/context'
 import { QrCardSheet, type QrCardProduct } from '@/components/inventory/qr-card-sheet'
 
@@ -19,6 +20,7 @@ export default async function QrCardsPage({ searchParams }: PageProps) {
   const params = await searchParams
   const { supabase, user } = await getCurrentUserProfile()
   if (!user) redirect('/login')
+  await requireTab('inventory')
 
   const raw = typeof params.ids === 'string' ? params.ids : ''
   const ids = [...new Set(raw.split(',').map((id) => id.trim()).filter((id) => UUID.test(id)))].slice(0, MAX_PRODUCTS)

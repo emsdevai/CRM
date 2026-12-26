@@ -6,10 +6,10 @@ import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
 import { ChevronDown, ChevronUp, Loader2, UserCheck } from 'lucide-react'
 import Link from 'next/link'
+import { useLists } from '@/components/providers/app-settings'
+import { withCurrent } from '@/lib/lists'
 import { leadSchema } from '@/lib/validations'
 import {
-  LEAD_SOURCES,
-  FURNITURE_CATEGORIES,
   OCCUPATIONS,
   AGE_GROUPS,
   INCOME_BRACKETS,
@@ -46,6 +46,8 @@ export function LeadForm({
   loading,
   salespeople,
 }: LeadFormProps) {
+  const lists = useLists()
+
   // ── Phone-to-customer deduplication (create mode only) ───────────────────
   const [existingCustomer, setExistingCustomer] = useState<{ id: string; name: string } | null>(null)
   const phoneDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -266,7 +268,7 @@ export function LeadForm({
               className={inp(!!errors.source)}
             >
               <option value="">Select source…</option>
-              {LEAD_SOURCES.map(s => (
+              {withCurrent(lists.leadSources, lead?.source).map(s => (
                 <option key={s} value={s}>
                   {s}
                 </option>
@@ -388,13 +390,13 @@ export function LeadForm({
       <div>
         {sectionTitle('Interested Categories')}
         <div className="flex flex-wrap gap-2">
-          {FURNITURE_CATEGORIES.map(cat => {
-            const active = selectedCategories.includes(cat.value)
+          {[...new Set([...lists.categories.map((c) => c.name), ...selectedCategories])].map(name => {
+            const active = selectedCategories.includes(name)
             return (
               <button
-                key={cat.value}
+                key={name}
                 type="button"
-                onClick={() => toggleCategory(cat.value)}
+                onClick={() => toggleCategory(name)}
                 className={cn(
                   'px-3 py-1.5 rounded-full text-sm font-medium border transition-colors',
                   active
@@ -402,7 +404,7 @@ export function LeadForm({
                     : 'bg-white text-zinc-600 border-zinc-300 hover:border-blue-600 hover:text-blue-700',
                 )}
               >
-                {cat.label}
+                {name}
               </button>
             )
           })}

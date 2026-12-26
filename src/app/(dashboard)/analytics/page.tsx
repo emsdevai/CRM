@@ -1,4 +1,5 @@
 import Link from 'next/link'
+import { ExportButton } from '@/components/export/export-button'
 import { SafeImage as Image } from '@/components/shared/safe-image'
 import { Package } from 'lucide-react'
 import { PageHeader } from '@/components/shared/page-header'
@@ -465,7 +466,10 @@ export default async function AnalyticsPage({
               : `Showing data for ${rangeLabel(rangeDays).toLowerCase()}`}
           />
           {/* Date range only applies to revenue tab */}
-          {!isProfitTab && <DateRangeTabs current={rangeKey} />}
+          <div className="flex flex-wrap items-center gap-2">
+            {!isProfitTab && <DateRangeTabs current={rangeKey} />}
+            <ExportButton dataset="analytics" />
+          </div>
         </div>
 
         {/* Tab switcher — manager/admin only */}

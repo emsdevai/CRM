@@ -70,8 +70,8 @@ export function HeroWindow({ qr }: { qr: React.ReactNode }) {
             <Lock className="h-4 w-4" />
           </span>
           <span>
-            <span className="block text-sm font-semibold leading-tight">Stock held</span>
-            <span className="block text-xs text-zinc-500">1 sofa kept for this customer</span>
+            <span className="block text-sm font-semibold leading-tight">Stock updated</span>
+            <span className="block text-xs text-zinc-500">1 sofa sold on this invoice</span>
           </span>
         </div>
       </div>

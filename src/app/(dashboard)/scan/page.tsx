@@ -39,9 +39,9 @@ import { getActiveOffers } from '@/lib/actions/catalog'
 import { offerScopeLabel } from '@/lib/offers'
 import { StockBadge } from '@/components/inventory/stock-badge'
 import type { Product, Offer, Lead, Customer } from '@/lib/types/database'
-import { DEFAULT_DISCOUNT_RULES } from '@/lib/constants'
 import {
   createQuotation,
+  getDiscountRule,
   convertToInvoice,
   searchLeads,
   searchCustomers,
@@ -239,8 +239,12 @@ export default function ScanPage() {
   const [markingPaid, setMarkingPaid] = useState(false)
 
   const role = profile?.role ?? 'salesperson'
-  const discountRule = DEFAULT_DISCOUNT_RULES[role as keyof typeof DEFAULT_DISCOUNT_RULES]
-  const maxDiscount = discountRule?.max_pct ?? 10
+  // The person's real limit, as set in Admin; the save checks it again.
+  const [maxDiscount, setMaxDiscount] = useState(10)
+  useEffect(() => {
+    if (!profile?.role) return
+    getDiscountRule(profile.role).then((rule) => setMaxDiscount(Number(rule.max_pct ?? 10)))
+  }, [profile?.role])
 
   // ── Load active offers ─────────────────────────────────────────────────────
   useEffect(() => {

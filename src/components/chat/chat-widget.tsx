@@ -2,9 +2,11 @@
 
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ASK_EVENT } from '@/components/dashboard/ask-bar'
-import { ArrowUp, Loader2, RotateCcw, Sparkles, Square, X } from 'lucide-react'
+import { ArrowUp, Loader2, Mic, RotateCcw, Sparkles, Square, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MessageText } from '@/components/chat/message-text'
+import { useSpeech } from '@/hooks/use-speech'
+import { cleanReplyLanguage, REPLY_LANGUAGE_MAX, REPLY_LANGUAGES } from '@/lib/ai/reply-language'
 
 interface ChatMessage {
   id: string
@@ -30,6 +32,29 @@ const SUGGESTIONS = [
   'Which items are low on stock?',
 ]
 
+// What the microphone listens for. The browser has to be told; it cannot guess.
+const SPEAK_LANGUAGES = [
+  { code: 'hi-IN', label: 'Hindi' },
+  { code: 'en-IN', label: 'English' },
+  { code: 'gu-IN', label: 'Gujarati' },
+  { code: 'mr-IN', label: 'Marathi' },
+  { code: 'pa-Guru-IN', label: 'Punjabi' },
+  { code: 'bn-IN', label: 'Bengali' },
+  { code: 'ta-IN', label: 'Tamil' },
+  { code: 'te-IN', label: 'Telugu' },
+  { code: 'ur-IN', label: 'Urdu' },
+] as const
+
+const REPLY_KEY = 'jb:ask-reply-language'
+const SPEAK_KEY = 'jb:ask-speak-language'
+
+const remembered = (key: string): string | null => {
+  try { return window.localStorage.getItem(key) } catch { return null }
+}
+const remember = (key: string, value: string) => {
+  try { window.localStorage.setItem(key, value) } catch { /* private window: only lasts until reload */ }
+}
+
 const MAX_INPUT_CHARS = 2000
 const GENERIC_ERROR = 'Something went wrong. Please try again.'
 
@@ -42,6 +67,11 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
   const [input, setInput] = useState('')
   const [busy, setBusy] = useState(false)
   const [status, setStatus] = useState<string | null>(null)
+  // '' = the language of the question. `customReply` is on while it is typed by hand.
+  const [replyIn, setReplyIn] = useState('')
+  const [customReply, setCustomReply] = useState(false)
+  const [speakIn, setSpeakIn] = useState<string>('hi-IN')
+  const [voiceProblem, setVoiceProblem] = useState<string | null>(null)
 
   const abortRef = useRef<AbortController | null>(null)
   const scrollRef = useRef<HTMLDivElement>(null)
@@ -49,6 +79,32 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
   const launcherRef = useRef<HTMLButtonElement>(null)
   // Stick to the bottom while streaming unless the user has scrolled up to read.
   const pinnedRef = useRef(true)
+
+  const { canListen, listening, interim, start, stop: stopListening, cancel: cancelListening } = useSpeech({
+    lang: speakIn,
+    onText: (heard) => setInput((current) => `${current} ${heard}`.trim().slice(0, MAX_INPUT_CHARS)),
+    onProblem: setVoiceProblem,
+  })
+
+  useEffect(() => {
+    const reply = cleanReplyLanguage(remembered(REPLY_KEY)) ?? ''
+    const speak = remembered(SPEAK_KEY)
+    // eslint-disable-next-line react-hooks/set-state-in-effect -- the browser's storage can only be read after the first render
+    setReplyIn(reply)
+    setCustomReply(reply !== '' && !REPLY_LANGUAGES.some((language) => language.value === reply))
+    if (SPEAK_LANGUAGES.some((language) => language.code === speak)) setSpeakIn(speak as string)
+  }, [])
+
+  function chooseReply(value: string) {
+    setReplyIn(value)
+    remember(REPLY_KEY, value)
+  }
+
+  function chooseSpeak(value: string) {
+    cancelListening()
+    setSpeakIn(value)
+    remember(SPEAK_KEY, value)
+  }
 
   useEffect(() => {
     if (open) inputRef.current?.focus()
@@ -63,9 +119,10 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
   useEffect(() => () => abortRef.current?.abort(), [])
 
   const close = useCallback(() => {
+    cancelListening()
     setOpen(false)
     launcherRef.current?.focus()
-  }, [])
+  }, [cancelListening])
 
   const patchLast = useCallback((patch: (message: ChatMessage) => ChatMessage) => {
     setMessages((current) => {
@@ -80,6 +137,8 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
     async (rawText: string) => {
       const text = rawText.trim().slice(0, MAX_INPUT_CHARS)
       if (!text || busy) return
+      cancelListening()
+      setVoiceProblem(null)
 
       const history = [...messages, { id: nextId(), role: 'user' as const, content: text }]
       setMessages([...history, { id: nextId(), role: 'assistant', content: '' }])
@@ -97,6 +156,7 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
           headers: { 'Content-Type': 'application/json' },
           signal: controller.signal,
           body: JSON.stringify({
+            replyLanguage: cleanReplyLanguage(replyIn),
             // Failed or empty turns are not worth sending back as context
             messages: history
               .filter((message) => message.content.trim() !== '' && !message.error)
@@ -174,8 +234,11 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
         setStatus(null)
       }
     },
-    [busy, messages, patchLast],
+    [busy, messages, patchLast, cancelListening, replyIn],
   )
+
+  // While someone speaks, the words not yet finished are shown as well.
+  const shownInput = interim ? `${input} ${interim}`.trim() : input
 
   function stop() {
     abortRef.current?.abort()
@@ -183,6 +246,7 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
 
   function reset() {
     abortRef.current?.abort()
+    cancelListening()
     setMessages([])
     setInput('')
     setStatus(null)
@@ -193,7 +257,7 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
     // isComposing: Enter confirms a word while typing Hindi with an input method — don't send then.
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
-      void send(input)
+      void send(shownInput)
     }
   }
 
@@ -286,6 +350,43 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
             </div>
           </header>
 
+          <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-b border-zinc-100 px-4 py-2 text-xs text-zinc-600">
+            <label className="flex min-w-0 items-center gap-1.5">
+              <span className="flex-none">Reply in</span>
+              <select
+                value={customReply ? 'other' : replyIn}
+                onChange={(e) => {
+                  const other = e.target.value === 'other'
+                  setCustomReply(other)
+                  chooseReply(other ? '' : e.target.value)
+                }}
+                className="min-w-0 max-w-[11rem] rounded-md border border-zinc-200 bg-white px-1.5 py-1 text-xs text-zinc-900"
+              >
+                <option value="">Same as I write</option>
+                {REPLY_LANGUAGES.map((language) => <option key={language.value} value={language.value}>{language.label}</option>)}
+                <option value="other">Another language…</option>
+              </select>
+            </label>
+            {customReply && (
+              <input
+                value={replyIn}
+                onChange={(e) => chooseReply(e.target.value)}
+                maxLength={REPLY_LANGUAGE_MAX}
+                placeholder="Type it, e.g. Italian"
+                aria-label="Language to reply in"
+                className="w-36 rounded-md border border-zinc-200 px-2 py-1 text-xs text-zinc-900"
+              />
+            )}
+            {canListen && (
+              <label className="flex items-center gap-1.5">
+                <span>I speak</span>
+                <select value={speakIn} onChange={(e) => chooseSpeak(e.target.value)} className="rounded-md border border-zinc-200 bg-white px-1.5 py-1 text-xs text-zinc-900">
+                  {SPEAK_LANGUAGES.map((language) => <option key={language.code} value={language.code}>{language.label}</option>)}
+                </select>
+              </label>
+            )}
+          </div>
+
           <div
             ref={scrollRef}
             onScroll={(e) => {
@@ -362,10 +463,12 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
           <form
             onSubmit={(e) => {
               e.preventDefault()
-              void send(input)
+              void send(shownInput)
             }}
             className="border-t border-zinc-100 p-3"
           >
+            {voiceProblem && <p role="alert" className="mb-2 text-xs text-red-700">{voiceProblem}</p>}
+            {listening && <p role="status" className="mb-2 text-xs text-red-700">Listening… speak now, then press send.</p>}
             <div className="flex items-end gap-2 rounded-xl border border-zinc-200 bg-white px-3 py-2 focus-within:border-zinc-400 focus-within:ring-2 focus-within:ring-zinc-900/10">
               <label htmlFor="assistant-input" className="sr-only">
                 Ask the assistant
@@ -373,7 +476,8 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
               <textarea
                 id="assistant-input"
                 ref={inputRef}
-                value={input}
+                value={shownInput}
+                readOnly={listening}
                 onChange={(e) => setInput(e.target.value)}
                 onKeyDown={onKeyDown}
                 rows={1}
@@ -381,6 +485,24 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
                 placeholder="Ask anything… / कुछ भी पूछें…"
                 className="flex-1 resize-none bg-transparent text-sm text-zinc-900 placeholder:text-zinc-400 outline-none max-h-32 min-h-[1.5rem] [field-sizing:content]"
               />
+              {!busy && canListen && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setVoiceProblem(null)
+                    if (listening) stopListening()
+                    else start()
+                  }}
+                  className={cn(
+                    'flex h-8 w-8 flex-none items-center justify-center rounded-lg transition-colors',
+                    listening ? 'bg-red-600 text-white hover:bg-red-700' : 'text-zinc-600 hover:bg-zinc-100',
+                  )}
+                  aria-label={listening ? 'Stop listening' : 'Speak'}
+                  title={listening ? 'Stop listening' : 'Speak'}
+                >
+                  {listening ? <Square className="h-3.5 w-3.5 fill-current" aria-hidden="true" /> : <Mic className="h-4 w-4" aria-hidden="true" />}
+                </button>
+              )}
               {busy ? (
                 <button
                   type="button"
@@ -393,7 +515,7 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
               ) : (
                 <button
                   type="submit"
-                  disabled={input.trim() === ''}
+                  disabled={shownInput.trim() === ''}
                   className="flex h-8 w-8 flex-none items-center justify-center rounded-lg bg-zinc-900 text-white hover:bg-zinc-800 transition-colors disabled:bg-zinc-200 disabled:text-zinc-400"
                   aria-label="Send"
                 >

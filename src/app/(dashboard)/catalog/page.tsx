@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useEffect, useCallback, useTransition } from 'react'
+import { ExportButton } from '@/components/export/export-button'
 import { ProductThumb } from '@/components/shared/product-thumb'
 import * as Dialog from '@radix-ui/react-dialog'
 import * as Tabs from '@radix-ui/react-tabs'
@@ -23,7 +24,7 @@ import {
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn, formatCurrency, formatDate } from '@/lib/utils'
-import { FURNITURE_CATEGORIES } from '@/lib/constants'
+import { useLists } from '@/components/providers/app-settings'
 import { useUser } from '@/hooks/use-user'
 import {
   getOffers,
@@ -121,6 +122,7 @@ function DialogModal({
 // ---------------------------------------------------------------------------
 export default function CatalogPage() {
   const { profile, isAdmin, canSeeMargin, loading: userLoading } = useUser()
+  const lists = useLists()
 
   // Data
   const [products, setProducts] = useState<CatalogProduct[]>([])
@@ -265,6 +267,10 @@ export default function CatalogPage() {
             {activeOffersCount} active offer{activeOffersCount !== 1 ? 's' : ''}
           </p>
         </div>
+        <div className="flex flex-wrap justify-end gap-2">
+          <ExportButton dataset="products" label="Export products" />
+          <ExportButton dataset="offers" label="Export offers" />
+        </div>
       </div>
 
       {/* ── Tabs ─────────────────────────────────────────────────────────── */}
@@ -305,9 +311,9 @@ export default function CatalogPage() {
               className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-700 focus:border-blue-700"
             >
               <option value="">All Categories</option>
-              {FURNITURE_CATEGORIES.map((cat) => (
-                <option key={cat.value} value={cat.value}>
-                  {cat.label}
+              {lists.categories.map(({ name }) => (
+                <option key={name} value={name}>
+                  {name}
                 </option>
               ))}
             </select>

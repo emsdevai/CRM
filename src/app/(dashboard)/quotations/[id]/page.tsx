@@ -21,7 +21,7 @@ import { QuotationStageActions } from '@/components/quotations/quotation-stage-a
 import { QuotationAdminActions } from '@/components/quotations/quotation-admin-actions'
 import type { QuotationItem } from '@/lib/types/database'
 import { SafeImage as Image } from '@/components/shared/safe-image'
-import { quotationLabel } from '@/lib/quotation'
+import { quotationDay, quotationLabel } from '@/lib/quotation'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 import { getDocumentDefaults } from '@/lib/server/company'
 import { computeDocumentTotals, parseTerms } from '@/lib/document-totals'
@@ -255,10 +255,10 @@ export default async function QuotationDetailPage({ params }: PageProps) {
           </div>
           <div>
             <p className="text-base font-semibold text-zinc-900 dark:text-zinc-100">
-              {formatDate(quotation.created_at)}
+              {formatDate(quotationDay(quotation))}
             </p>
             <p className="text-xs text-zinc-400 mt-0.5">
-              {formatDateTime(quotation.created_at)}
+              Made on {formatDateTime(quotation.created_at)}
             </p>
           </div>
         </div>
@@ -352,19 +352,6 @@ export default async function QuotationDetailPage({ params }: PageProps) {
                         )}
                         {item.is_custom && (
                           <span className="text-xs text-violet-600 dark:text-violet-400">Custom</span>
-                        )}
-                        {quotation.stage === 'Sent' && item.product_id && (item as any).stock_taken != null && (
-                          <p
-                            className={
-                              (item as any).stock_taken < item.qty
-                                ? 'mt-0.5 text-xs font-medium text-amber-700'
-                                : 'mt-0.5 text-xs text-emerald-700'
-                            }
-                          >
-                            {(item as any).stock_taken < item.qty
-                              ? `Only ${(item as any).stock_taken} of ${item.qty} in stock — ${(item as any).stock_taken} held`
-                              : `${item.qty} held from stock`}
-                          </p>
                         )}
                       </div>
                     </div>

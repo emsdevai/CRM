@@ -23,8 +23,10 @@ import {
 } from 'lucide-react'
 import Link from 'next/link'
 import { toast } from 'sonner'
+import { ExportButton } from '@/components/export/export-button'
 import { cn, formatCurrency } from '@/lib/utils'
-import { FURNITURE_CATEGORIES, PRODUCT_TYPES } from '@/lib/constants'
+import { useLists } from '@/components/providers/app-settings'
+import { withCurrent } from '@/lib/lists'
 import { createProduct, updateProduct, deleteProduct } from '@/lib/actions/inventory'
 import { ProductForm } from '@/components/inventory/product-form'
 import { CsvImport } from '@/components/inventory/csv-import'
@@ -166,6 +168,7 @@ export function InventoryClient({
 }: InventoryClientProps) {
   const router = useRouter()
   const pathname = usePathname()
+  const lists = useLists()
 
   const [viewMode, setViewMode] = useState<'table' | 'grid'>('table')
   const [addOpen, setAddOpen] = useState(false)
@@ -287,7 +290,6 @@ export function InventoryClient({
       try {
         const { error } = await updateProduct(editProduct.id, {
           ...values,
-          barcode: null,
           hsn_code: values.hsn_code || null,
           image_url: values.image_url || null,
           description: values.description || null,
@@ -297,7 +299,6 @@ export function InventoryClient({
           type: values.type || null,
           cost: values.cost ?? null,
           margin_pct: values.margin_pct ?? null,
-          metadata: null,
         })
         if (error) {
           toast.error(error)
@@ -341,7 +342,10 @@ export function InventoryClient({
   // ── Render ────────────────────────────────────────────────────────────────
 
   return (
-    <div className="space-y-5">
+    // From tablet size up the page fits the window: the header and filters stay
+    // put and only the table scrolls, under its own fixed heading row. On a phone
+    // the products are cards and the page scrolls as usual.
+    <div className="space-y-5 md:flex md:-mb-20 md:h-[calc(100dvh-6rem)] md:min-h-[34rem] md:flex-col">
       {/* ── Page header ──────────────────────────────────────────────────── */}
       <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between sm:gap-4">
         <div>
@@ -355,6 +359,7 @@ export function InventoryClient({
 
         {(isAdminOrManager || canAddProduct) && (
           <div className="flex flex-wrap items-center gap-2 sm:flex-shrink-0 sm:justify-end">
+            <ExportButton dataset="products" />
             {isAdminOrManager && (
               <>
                 <button
@@ -443,9 +448,9 @@ export function InventoryClient({
           className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-700 focus:border-blue-700"
         >
           <option value="">All Categories</option>
-          {FURNITURE_CATEGORIES.map((cat) => (
-            <option key={cat.value} value={cat.value}>
-              {cat.label}
+          {withCurrent(lists.categories.map((c) => c.name), currentFilters.category).map((name) => (
+            <option key={name} value={name}>
+              {name}
             </option>
           ))}
         </select>
@@ -457,7 +462,7 @@ export function InventoryClient({
           className="rounded-lg border border-zinc-300 bg-white px-3 py-2 text-sm text-zinc-900 focus:outline-none focus:ring-2 focus:ring-blue-700 focus:border-blue-700"
         >
           <option value="">All Types</option>
-          {PRODUCT_TYPES.map((t) => (
+          {withCurrent(lists.productTypes, currentFilters.type).map((t) => (
             <option key={t} value={t}>
               {t.charAt(0).toUpperCase() + t.slice(1)}
             </option>
@@ -591,7 +596,7 @@ export function InventoryClient({
 
       {/* ── Pages ─────────────────────────────────────────────────────────── */}
       {count > 0 && lastPage > 1 && (
-        <div className={cn('flex flex-wrap items-center justify-between gap-3', selectionMode && 'pb-20')}>
+        <div className={cn('flex flex-wrap items-center justify-between gap-3 md:pr-32', selectionMode && 'pb-20')}>
           <p className="text-sm text-zinc-500">
             Showing {firstShown.toLocaleString()}–{lastShown.toLocaleString()} of {count.toLocaleString()} products
           </p>
@@ -787,10 +792,10 @@ function TableView({
 }) {
   const router = useRouter()
   return (
-    <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden">
-      <div className="overflow-x-auto">
+    <div className="bg-white rounded-xl border border-zinc-200 overflow-hidden md:flex md:min-h-0 md:flex-1 md:flex-col">
+      <div className="overflow-x-auto md:min-h-0 md:flex-1 md:overflow-y-auto md:overscroll-contain">
         <table className="phone-cards w-full text-sm">
-          <thead className="border-b border-zinc-100 bg-zinc-50/80">
+          <thead className="bg-zinc-50 md:sticky md:top-0 md:z-10 md:shadow-[inset_0_-1px_0_rgb(0_0_0/0.08)]">
             <tr>
               {/* Select-all checkbox — only in selection mode */}
               {selectionMode && (

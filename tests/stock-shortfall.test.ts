@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { deletedProductError, findShortfalls, shortfallMessage, unitsAlreadySold, type ShortfallProduct } from '../src/lib/stock'
+import { deletedProductError, findShortfalls, shortfallMessage, unitsAlreadyCounted, type ShortfallProduct } from '../src/lib/stock'
 
 const products: ShortfallProduct[] = [
   { id: 'a', name: 'Chair', stock: 5, type: 'existing' },
@@ -62,7 +62,7 @@ test('the message names each short item and says what to do', () => {
 })
 
 // Sold 3 when the shelf had only 1; the shelf is now empty.
-const soldShort = unitsAlreadySold([{ product_id: 'b', qty: 3, stock_taken: 1 }])
+const soldShort = unitsAlreadyCounted([{ product_id: 'b', qty: 3, stock_taken: 1 }])
 
 test('an invoice that took less stock than it sold can be saved again', () => {
   assert.deepEqual(findShortfalls(products, [{ product_id: 'b', qty: 3 }], soldShort), [])

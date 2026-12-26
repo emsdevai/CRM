@@ -7,7 +7,7 @@ import {
   renderQuotationHtml,
   type QuotationDocInput,
 } from '../src/lib/documents/quotation-html'
-import { quotationLabel } from '../src/lib/quotation'
+import { quotationDay, quotationLabel } from '../src/lib/quotation'
 import { resolveGstSupply, stateCodeFromGstin, stateCodeFromName } from '../src/lib/gst'
 import { documentImage } from '../src/lib/utils/document-image'
 
@@ -155,4 +155,10 @@ test('quotation label prefers the real number and falls back to a short id', () 
   assert.equal(quotationLabel({ id: 'abcdef12-0000-0000-0000-000000000000', quote_no: '57/26-27' }), '57/26-27')
   assert.equal(quotationLabel({ id: 'abcdef12-0000-0000-0000-000000000000', quote_no: null }), 'ABCDEF12')
   assert.equal(quotationLabel({ id: 'abcdef12-0000-0000-0000-000000000000' }), 'ABCDEF12')
+})
+
+test('a quotation shows its own date, or the day it was made in India', () => {
+  assert.equal(quotationDay({ quotation_date: '2026-12-01', created_at: '2026-12-26T10:00:00Z' }), '2026-12-01')
+  assert.equal(quotationDay({ quotation_date: null, created_at: '2026-12-25T20:00:00Z' }), '2026-12-26')
+  assert.equal(quotationDay({ created_at: '2026-12-25T10:00:00Z' }), '2026-12-25')
 })

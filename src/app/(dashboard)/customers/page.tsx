@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { Search, Eye, Users, TrendingUp, BarChart3 } from 'lucide-react'
+import { ExportButton } from '@/components/export/export-button'
 import { createClient } from '@/lib/supabase/server'
 import { PageHeader } from '@/components/shared/page-header'
 import { EmptyState } from '@/components/shared/empty-state'
@@ -142,7 +143,8 @@ export default async function CustomersPage({
       {/* ── Header ──────────────────────────────────────────────────────────── */}
       <PageHeader
         title="Customers"
-        description="Customers are created automatically when a lead is marked as Won."
+        description="Customers are created automatically when a lead is marked as Won, or when an order is taken."
+        actions={<ExportButton dataset="customers" />}
       />
 
       {/* ── Stats row ──────────────────────────────────────────────────────── */}

@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { PhoneTableLabels } from '@/components/shared/phone-table-labels'
 import { Sidebar } from '@/components/layout/sidebar'
 import { Topbar } from '@/components/layout/topbar'
+import { OrderAlertsProvider } from '@/components/orders/order-alerts'
 import { ChatWidget } from '@/components/chat/chat-widget'
 import type { Profile } from '@/lib/types/database'
 
@@ -16,6 +17,7 @@ export function DashboardShell({ profile, children }: DashboardShellProps) {
   const [sidebarOpen, setSidebarOpen] = useState(false)
 
   return (
+    <OrderAlertsProvider userId={profile.id}>
     <div className="app-canvas flex h-dvh overflow-hidden">
       <Sidebar
         profile={profile}
@@ -34,5 +36,6 @@ export function DashboardShell({ profile, children }: DashboardShellProps) {
       <ChatWidget userName={profile.name} />
       <PhoneTableLabels />
     </div>
+    </OrderAlertsProvider>
   )
 }

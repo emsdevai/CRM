@@ -10,6 +10,7 @@ import {
   getBusinessSettings,
   getManagersForAdmin,
 } from '@/lib/actions/admin'
+import { getRoles } from '@/lib/actions/setup'
 import type { Role } from '@/lib/types/database'
 
 export default async function AdminPage() {
@@ -21,12 +22,13 @@ export default async function AdminPage() {
   const currentUserId = profileResult.data.id
 
   // Parallel data fetches
-  const [teamResult, discountResult, settingsResult, managersResult] =
+  const [teamResult, discountResult, settingsResult, managersResult, rolesResult] =
     await Promise.all([
       getTeamMembers(),
       getDiscountRules(),
       getBusinessSettings(),
       getManagersForAdmin(),
+      getRoles(),
     ])
 
   const teamMembers = teamResult.data
@@ -47,6 +49,7 @@ export default async function AdminPage() {
         businessSettings={businessSettings}
         currentUserId={currentUserId}
         managers={managers}
+        roles={rolesResult.data.filter((role) => !role.key)}
       />
     </div>
   )

@@ -37,6 +37,8 @@ before(async () => {
     CREATE FUNCTION auth.uid() RETURNS UUID LANGUAGE sql STABLE AS
       $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     GRANT USAGE ON SCHEMA public, auth TO anon, authenticated, service_role;
+    CREATE SCHEMA storage;
+    CREATE TABLE storage.buckets (id TEXT PRIMARY KEY, name TEXT NOT NULL, public BOOLEAN DEFAULT false);
     ALTER DEFAULT PRIVILEGES IN SCHEMA public GRANT ALL ON TABLES TO anon, authenticated, service_role;
   `)
   for (const name of readdirSync(DIR).filter((file) => file.endsWith('.sql')).sort()) {
@@ -119,4 +121,108 @@ test('the new migrations can be run twice and keep existing rows', async () => {
   await db.exec(migration('0022_protect_profile_access.sql'))
   await db.exec(migration('0023_hr_tables.sql'))
   assert.deepEqual(await count(), rows)
+})
+
+// ---------------------------------------------------------------------------
+// Roles made by the admin (0025)
+// ---------------------------------------------------------------------------
+
+const GUARD = '00000000-0000-0000-0000-0000000000f1'
+const COUNTER = '00000000-0000-0000-0000-0000000000f2'
+const LEAD = '00000000-0000-0000-0000-0000000000e1'
+
+test('a role opens only the ticked tabs, in the database too', async () => {
+  await db.exec(`
+    INSERT INTO auth.users (id, email) VALUES ('${GUARD}', 'g@x'), ('${COUNTER}', 'k@x');
+    INSERT INTO public.app_roles (name, tabs) VALUES ('Counter', ARRAY['leads']);
+    UPDATE public.profiles SET custom_role_id = (SELECT id FROM public.app_roles WHERE name = 'Office Guard') WHERE id = '${GUARD}';
+    UPDATE public.profiles SET custom_role_id = (SELECT id FROM public.app_roles WHERE name = 'Counter') WHERE id = '${COUNTER}';
+    INSERT INTO public.leads (id, name, phone, assigned_to) VALUES ('${LEAD}', 'Ramesh', '9829012345', '${COUNTER}');
+    INSERT INTO public.products (sku, name, price, stock, type) VALUES ('P-1', 'Sofa', 1000, 5, 'made by admin');
+    INSERT INTO public.customers (name, phone) VALUES ('Sharma', '9829012346');
+  `)
+  const seen = async (id: string, table: string) => (await as(id, 'authenticated', `SELECT 1 FROM public.${table}`)).rows.length
+  for (const table of ['leads', 'lead_activities', 'customers', 'quotations', 'quotation_items', 'invoices', 'invoice_items', 'products', 'offers']) {
+    assert.equal(await seen(GUARD, table), 0, `guard reads ${table}`)
+  }
+  assert.equal(await seen(COUNTER, 'leads'), 1)
+  assert.equal(await seen(COUNTER, 'products'), 0)
+  for (const id of [ADMIN, MANAGER, SELLER]) {
+    assert.equal(await seen(id, 'leads'), 1)
+    assert.equal(await seen(id, 'products'), 1)
+    assert.equal(await seen(id, 'customers'), 1)
+  }
+  await assert.rejects(as(GUARD, 'authenticated', `INSERT INTO public.leads (name, phone, assigned_to) VALUES ('x', '1', '${GUARD}')`), /row-level security/)
+  assert.equal((await as(COUNTER, 'authenticated', `UPDATE public.leads SET city = 'Udaipur' WHERE id = '${LEAD}' RETURNING id`)).rows.length, 1)
+})
+
+test('switching a tab off for a built-in role takes effect in the database', async () => {
+  await db.exec(`UPDATE public.app_roles SET tabs = ARRAY['hr'] WHERE key = 'salesperson'`)
+  assert.equal((await as(SELLER, 'authenticated', 'SELECT 1 FROM public.leads')).rows.length, 0)
+  await db.exec(`UPDATE public.app_roles SET tabs = ARRAY['dashboard','leads','customers','orders','quotations','invoices','deliveries','inventory','catalog','scan','hr'] WHERE key = 'salesperson'`)
+})
+
+test('nobody can give themselves a role or change what a role sees', async () => {
+  const other = `(SELECT id FROM public.app_roles WHERE key = 'manager')`
+  await assert.rejects(as(GUARD, 'authenticated', `UPDATE public.profiles SET custom_role_id = ${other} WHERE id = '${GUARD}'`), /Only an admin/)
+  await assert.rejects(as(GUARD, 'authenticated', `UPDATE public.profiles SET custom_role_id = NULL WHERE id = '${GUARD}'`), /Only an admin/)
+  await assert.rejects(as(GUARD, 'authenticated', `UPDATE public.app_roles SET tabs = ARRAY['invoices']`), /permission denied/)
+  await assert.rejects(db.exec(`DELETE FROM public.app_roles WHERE name = 'Counter'`), /foreign key/, 'a role in use stays')
+})
+
+// ---------------------------------------------------------------------------
+// Orders (0026)
+// ---------------------------------------------------------------------------
+
+test('orders are reached only through the server, and the factory is told from the start', async () => {
+  for (const table of ['orders', 'order_items', 'order_money', 'order_payments', 'order_activities', 'order_notifications', 'order_departments']) {
+    for (const id of [ADMIN, SELLER]) {
+      await assert.rejects(as(id, 'authenticated', `SELECT * FROM public.${table}`), /permission denied/, table)
+    }
+  }
+  const { rows } = await db.query<{ ok: boolean }>(`
+    SELECT value->'alerts'->'notifyRoles' = jsonb_build_array((SELECT id FROM public.app_roles WHERE name = 'Manufacturing')) AS ok
+    FROM public.business_settings WHERE key = 'orders'`)
+  assert.deepEqual(rows, [{ ok: true }])
+  assert.deepEqual((await db.query(`SELECT public FROM storage.buckets WHERE id = 'order-photos'`)).rows, [{ public: false }])
+})
+
+test('two orders cannot have the same number', async () => {
+  const add = `INSERT INTO public.orders (order_no, order_date, customer_id, customer_name) SELECT 980, '2026-12-26', id, name FROM public.customers LIMIT 1`
+  await db.exec(add)
+  await assert.rejects(db.exec(add), /duplicate key/)
+})
+
+test('0024 to 0026 can be run twice without undoing what the admin changed', async () => {
+  await db.exec(`
+    DELETE FROM public.order_departments WHERE name = 'Polish Work';
+    UPDATE public.app_roles SET tabs = ARRAY['hr','scan'] WHERE name = 'Office Boy';
+    UPDATE public.business_settings SET value = '{"startNumber": 981}' WHERE key = 'orders';
+  `)
+  const state = async () => (await db.query(`
+    SELECT (SELECT json_agg(r ORDER BY name) FROM (SELECT name, tabs FROM public.app_roles) r) AS roles,
+           (SELECT count(*)::int FROM public.order_departments) AS departments,
+           (SELECT value FROM public.business_settings WHERE key = 'orders') AS settings`)).rows
+  const before = await state()
+  for (const name of ['0024_quotation_date_and_product_types.sql', '0025_roles_and_tabs.sql', '0026_orders.sql']) await db.exec(migration(name))
+  assert.deepEqual(await state(), before)
+})
+
+// ---------------------------------------------------------------------------
+// Quotations no longer hold stock (0027)
+// ---------------------------------------------------------------------------
+
+test('stock held by quotations goes back once, and only once', async () => {
+  await db.exec(`
+    INSERT INTO public.products (id, sku, name, price, stock) VALUES ('${COUNTER}', 'H-1', 'Bed', 1000, 3);
+    INSERT INTO public.quotations (id, created_by) VALUES ('${COUNTER}', '${SELLER}');
+    INSERT INTO public.quotation_items (quotation_id, product_id, name, qty, unit_price, stock_taken) VALUES
+      ('${COUNTER}', '${COUNTER}', 'Bed', 2, 1000, 2), ('${COUNTER}', '${COUNTER}', 'Bed', 4, 1000, 1),
+      ('${COUNTER}', '${COUNTER}', 'Bed', 1, 1000, NULL), ('${COUNTER}', NULL, 'Custom', 1, 1000, 0);
+  `)
+  const stock = async () => (await db.query<{ stock: number }>(`SELECT stock FROM public.products WHERE sku = 'H-1'`)).rows[0].stock
+  await db.exec(migration('0027_release_quotation_stock.sql'))
+  assert.equal(await stock(), 6)
+  await db.exec(migration('0027_release_quotation_stock.sql'))
+  assert.equal(await stock(), 6)
 })

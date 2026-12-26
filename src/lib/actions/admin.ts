@@ -4,6 +4,7 @@ import { createClient } from '@/lib/supabase/server'
 import { createServerClient } from '@supabase/ssr'
 import { revalidatePath } from 'next/cache'
 import type { Profile, Role } from '@/lib/types/database'
+import { setPersonRole } from '@/lib/actions/setup'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 // ---------------------------------------------------------------------------
@@ -79,7 +80,8 @@ export async function createTeamMember(input: {
   name: string
   email: string
   password: string
-  role: 'admin' | 'manager' | 'salesperson'
+  /** A built-in role, or the id of a role the admin made. */
+  role: string
   manager_id?: string | null
   phone?: string
   annual_target?: number
@@ -106,7 +108,6 @@ export async function createTeamMember(input: {
       .from('profiles')
       .update({
         name: input.name,
-        role: input.role,
         manager_id: input.manager_id ?? null,
         phone: input.phone ?? null,
         annual_target: input.annual_target ?? 0,
@@ -117,6 +118,10 @@ export async function createTeamMember(input: {
       .single()
 
     if (profileError) return { data: null, error: profileError.message }
+
+    // Until this succeeds the new person is a salesperson: say so rather than hide it.
+    const { error: roleError } = await setPersonRole(authData.user.id, input.role)
+    if (roleError) return { data: null, error: `${input.name} was added as a Salesperson, but the role was not set: ${roleError}` }
 
     revalidatePath('/admin')
     return { data: profile as Profile, error: null }
@@ -129,7 +134,6 @@ export async function updateTeamMember(
   id: string,
   input: Partial<{
     name: string
-    role: 'admin' | 'manager' | 'salesperson'
     manager_id: string | null
     phone: string
     annual_target: number
@@ -338,95 +342,5 @@ export async function getSalespersonLeaderboard() {
     return { data: leaderboard, error: null }
   } catch {
     return { data: [], error: 'Unexpected error' }
-  }
-}
-
-// ---------------------------------------------------------------------------
-// Data Export helpers
-// ---------------------------------------------------------------------------
-
-export async function exportProductsCsv(): Promise<{
-  data: string | null
-  error: string | null
-}> {
-  try {
-    const { supabase } = await requireAdmin()
-    const { data: products, error } = await supabase
-      .from('products')
-      .select('*')
-      .order('category')
-
-    if (error) return { data: null, error: error.message }
-
-    const headers = [
-      'name', 'sku', 'barcode', 'category', 'subcategory', 'family', 'type',
-      'price', 'cost', 'gst_pct', 'margin_pct', 'stock', 'reorder_level', 'description',
-    ]
-    const rows = products?.map((p) =>
-      headers.map((h) => JSON.stringify((p as any)[h] ?? '')).join(','),
-    )
-    const csv = [headers.join(','), ...(rows ?? [])].join('\n')
-    return { data: csv, error: null }
-  } catch (err: any) {
-    return { data: null, error: err.message }
-  }
-}
-
-export async function exportLeadsCsv(): Promise<{
-  data: string | null
-  error: string | null
-}> {
-  try {
-    const { supabase } = await requireAdmin()
-    const { data: leads, error } = await supabase
-      .from('leads')
-      .select('*, assignee:profiles!leads_assigned_to_fkey(name)')
-      .order('created_at', { ascending: false })
-
-    if (error) return { data: null, error: error.message }
-
-    const headers = ['name', 'email', 'phone', 'city', 'state', 'source', 'stage', 'assigned_to', 'estimated_value', 'created_at']
-    const rows = leads?.map((l: any) =>
-      [
-        l.name, l.email, l.phone, l.city, l.state, l.source, l.stage,
-        l.assignee?.name, l.estimated_value, l.created_at,
-      ]
-        .map((v) => JSON.stringify(v ?? ''))
-        .join(','),
-    )
-    const csv = [headers.join(','), ...(rows ?? [])].join('\n')
-    return { data: csv, error: null }
-  } catch (err: any) {
-    return { data: null, error: err.message }
-  }
-}
-
-export async function exportInvoicesCsv(): Promise<{
-  data: string | null
-  error: string | null
-}> {
-  try {
-    const { supabase } = await requireAdmin()
-    const { data: invoices, error } = await supabase
-      .from('invoices')
-      .select('*, customer:customers(name), salesperson:profiles!invoices_salesperson_id_fkey(name)')
-      .order('invoice_date', { ascending: false })
-
-    if (error) return { data: null, error: error.message }
-
-    const headers = ['invoice_no', 'customer', 'salesperson', 'subtotal', 'discount_total', 'gst_total', 'grand_total', 'payment_status', 'invoice_date']
-    const rows = invoices?.map((i: any) =>
-      [
-        i.invoice_no, i.customer?.name, i.salesperson?.name,
-        i.subtotal, i.discount_total, i.gst_total, i.grand_total,
-        i.payment_status, i.invoice_date,
-      ]
-        .map((v) => JSON.stringify(v ?? ''))
-        .join(','),
-    )
-    const csv = [headers.join(','), ...(rows ?? [])].join('\n')
-    return { data: csv, error: null }
-  } catch (err: any) {
-    return { data: null, error: err.message }
   }
 }

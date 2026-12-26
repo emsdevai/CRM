@@ -1,6 +1,7 @@
 export const dynamic = 'force-dynamic'
 
 import { redirect } from 'next/navigation'
+import { ExportButton } from '@/components/export/export-button'
 import { PageHeader } from '@/components/shared/page-header'
 import { HRPanel } from '@/components/hr/hr-panel'
 import { getCurrentProfile } from '@/lib/actions/dashboard'
@@ -51,6 +52,7 @@ export default async function HRPage() {
       <PageHeader
         title="HR Management"
         description="Leave management, attendance tracking, and team insights"
+        actions={<ExportButton dataset="staff" />}
       />
       <HRPanel
         profile={profile}

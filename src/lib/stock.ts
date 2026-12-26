@@ -1,21 +1,15 @@
 // The rules for moving stock, kept free of the database so they can be tested.
 //
-// A quotation holds its stock from the moment it is Sent: those units are off the
-// shelf for everyone else. The hold ends when the quotation is cancelled,
-// rejected, deleted or goes back to draft (the units return), or when it becomes
-// an invoice (the units are sold). Deleting the invoice reopens the quotation,
-// which holds the stock again until it too is cancelled or deleted.
+// Only an invoice takes stock. A quotation takes nothing, so the same piece can be
+// quoted to several customers and goes to whoever is invoiced first. (Until
+// migration 0027 is run, older quotations can still hold units from when they
+// did; those are given back when the quotation is changed, cancelled or invoiced.)
 
 export interface StockLine {
   product_id: string | null
   qty: number
   /** Units that actually left the shelf for this line; null on lines saved before this was recorded. */
   stock_taken?: number | null
-}
-
-/** Only a quotation that has been sent to the customer holds stock. */
-export function holdsStock(stage: string | null | undefined): boolean {
-  return stage === 'Sent'
 }
 
 const whole = (value: unknown): number => {
@@ -60,11 +54,11 @@ export function sameQuantities(a: StockLine[], b: StockLine[]): boolean {
 }
 
 /**
- * What an invoice already accounts for, for the stock check when it is saved
- * again. These units are sold, even where the shelf could not supply them all
- * at the time, so only units beyond them need stock now.
+ * What a saved document already accounts for, for the stock check when it is
+ * saved again: an invoice's units are sold and a quotation's were in stock when
+ * it was made, so only units beyond them need stock now.
  */
-export function unitsAlreadySold(lines: StockLine[]): { product_id: string | null; units: number }[] {
+export function unitsAlreadyCounted(lines: StockLine[]): { product_id: string | null; units: number }[] {
   return lines.map((line) => ({ product_id: line.product_id ?? null, units: whole(line.qty) }))
 }
 

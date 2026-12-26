@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { redirect } from 'next/navigation'
 import { FileText, Plus } from 'lucide-react'
+import { ExportButton } from '@/components/export/export-button'
 import { createClient } from '@/lib/supabase/server'
 import { getQuotations, getPendingApprovals } from '@/lib/actions/quotations'
 import { PageHeader } from '@/components/shared/page-header'
@@ -9,7 +10,7 @@ import { formatCurrency, formatDate } from '@/lib/utils'
 import { ApprovalActions } from '@/components/quotations/approval-actions'
 import { QuotationAdminActions } from '@/components/quotations/quotation-admin-actions'
 import type { QuotationStage } from '@/lib/types/database'
-import { quotationLabel } from '@/lib/quotation'
+import { quotationDay, quotationLabel } from '@/lib/quotation'
 import { getCurrentUserProfile, getRequestUser } from '@/lib/server/context'
 
 const STAGE_TABS = [
@@ -57,6 +58,7 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
     grand_total: number
     discount_total: number
     created_at: string
+    quotation_date?: string | null
     stage: QuotationStage
     creator: { name: string | null } | null
     lead: { id: string; name: string } | null
@@ -70,7 +72,8 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
       <PageHeader
         title="Quotations"
         description="Manage all quotations and approvals"
-        actions={
+        actions={<>
+          <ExportButton dataset="quotations" />
           <Link
             href="/quotations/new"
             className="flex items-center gap-2 px-4 py-2 text-sm font-medium bg-blue-600 hover:bg-blue-700 text-white rounded-lg transition-colors"
@@ -78,7 +81,7 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
             <Plus className="w-4 h-4" />
             New Quotation
           </Link>
-        }
+        </>}
       />
 
       {/* ── Pending Approvals (manager / admin only) ──────────────── */}
@@ -106,7 +109,7 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
                     </p>
                     <p className="text-xs text-zinc-500 mt-0.5">
                       By {q.creator?.name ?? 'Unknown'} ·{' '}
-                      {formatDate(q.created_at)}
+                      {formatDate(quotationDay(q))}
                     </p>
                   </div>
                   <div className="text-right flex-none">
@@ -194,6 +197,7 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
                   grand_total: number
                   discount_total: number
                   created_at: string
+    quotation_date?: string | null
                   stage: QuotationStage
                   creator: { name: string | null } | null
                   lead: { id: string; name: string } | null
@@ -262,7 +266,7 @@ export default async function QuotationsPage({ searchParams }: PageProps) {
                       </td>
                       <td className="px-4 py-3">
                         <span className="text-sm text-zinc-500">
-                          {formatDate(q.created_at)}
+                          {formatDate(quotationDay(q))}
                         </span>
                       </td>
                       <td className="px-4 py-3 text-right">

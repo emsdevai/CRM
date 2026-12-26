@@ -21,7 +21,7 @@ const v = (vars: Record<string, string | number>) => vars as CSSProperties
 
 const HEADLINE = ['The', 'whole', 'showroom,', 'from', 'first', 'enquiry', 'to']
 const STATEMENT =
-  'An enquiry walks into the showroom. A quotation goes out on WhatsApp, the stock is held, the invoice is raised and the delivery is tracked. One place for the whole team — and nothing is written twice.'
+  'An enquiry walks into the showroom. A quotation goes out on WhatsApp, the invoice is raised, the stock is counted and the delivery is tracked. One place for the whole team — and nothing is written twice.'
 const MARKED = new Set(['quotation', 'WhatsApp,', 'stock', 'invoice', 'delivery'])
 
 const BAND_A = ['Leads', 'Quotations', 'GST invoices', 'Inventory', 'QR code cards']

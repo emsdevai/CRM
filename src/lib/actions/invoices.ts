@@ -5,8 +5,8 @@ import { revalidatePath } from 'next/cache'
 import type { Invoice, InvoiceWithItems, PaymentStatus } from '@/lib/types/database'
 import { getCurrentUserProfile, getRequestUser, isMissingColumnError } from '@/lib/server/context'
 import { computeDocumentTotals, documentExtraColumns, EXTRAS_SETUP_MESSAGE } from '@/lib/document-totals'
-import { findDeletedProducts, findStockShortfalls, keepStockForInvoice, readInvoiceStockLines, returnStock, saleDb, shortfallMessage, syncQuotationHold, takeStockForInvoice } from '@/lib/server/stock'
-import { sameQuantities, unitsAlreadySold } from '@/lib/stock'
+import { findDeletedProducts, findStockShortfalls, keepStockForInvoice, readInvoiceStockLines, returnStock, saleDb, shortfallMessage, takeStockForInvoice } from '@/lib/server/stock'
+import { sameQuantities, unitsAlreadyCounted } from '@/lib/stock'
 import { invoiceDiscountError, type DiscountLine } from '@/lib/quotation-rules'
 import { getDiscountRule } from '@/lib/actions/quotations'
 import { withCataloguePrices } from '@/lib/server/catalogue-prices'
@@ -268,7 +268,7 @@ export async function updateInvoiceFull(
     const shortfalls = await findStockShortfalls(
       supabase,
       calculated,
-      unitsAlreadySold(invoiceHeld),
+      unitsAlreadyCounted(invoiceHeld),
     )
     if (shortfalls.length > 0) return { error: shortfallMessage(shortfalls) }
 
@@ -415,11 +415,8 @@ export async function deleteInvoice(id: string): Promise<{ error: string | null 
     }
 
     // The quotation is open again: it can be converted afresh, or cancelled.
-    // Being Sent, it holds the stock again; cancelling it is what frees it.
-    let heldAgain = 0
     if (invoice.quotation_id) {
       await db.from('quotations').update({ stage: 'Sent' }).eq('id', invoice.quotation_id).eq('stage', 'Converted')
-      heldAgain = (await syncQuotationHold(supabase, invoice.quotation_id)).held
     }
 
     // The lead was marked Won by this sale. With no other invoice left it is back to a sent quotation.
@@ -433,11 +430,7 @@ export async function deleteInvoice(id: string): Promise<{ error: string | null 
         type: 'note',
         text:
           `Invoice ${invoice.invoice_no} was deleted` +
-          (heldAgain > 0
-            ? ' — its quotation is open again and holds the stock; cancel the quotation to free it'
-            : returned > 0
-              ? ` — ${returned} ${returned === 1 ? 'unit' : 'units'} returned to stock`
-              : ''),
+          (returned > 0 ? ` — ${returned} ${returned === 1 ? 'unit' : 'units'} returned to stock` : ''),
         by: user.id,
       })
       revalidatePath(`/leads/${invoice.lead_id}`)

@@ -17,11 +17,8 @@ import {
   Calendar,
 } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import {
-  FURNITURE_CATEGORIES,
-  FAMILY_MATERIALS,
-  SUBCATEGORIES_BY_CATEGORY,
-} from '@/lib/constants'
+import { useLists } from '@/components/providers/app-settings'
+import { GST_CHOICES, subcategoriesOf } from '@/lib/lists'
 
 // ---------------------------------------------------------------------------
 // Zod schema
@@ -84,15 +81,14 @@ export function CustomizedProductForm({ onSubmit, onCancel, loading, isAdmin }: 
 
   const selectedCategory = watch('category')
   const price            = Number(watch('price'))   || 0
-  const gstPct           = Number(watch('gst_pct')) || 18
+  const gstPct           = Number(watch('gst_pct') ?? 18)
   const pickupCharge     = Number(watch('pickup_charge'))     || 0
   const installCharge    = Number(watch('installation_charge')) || 0
   const gstAmount        = (price * gstPct) / 100
   const grandTotal       = price + gstAmount + pickupCharge + installCharge
 
-  const subcategories = selectedCategory
-    ? (SUBCATEGORIES_BY_CATEGORY[selectedCategory] ?? [])
-    : []
+  const lists = useLists()
+  const subcategories = subcategoriesOf(lists, selectedCategory)
 
   // ── style helpers ────────────────────────────────────────────────────────
   const inp = (hasError?: boolean) =>
@@ -146,8 +142,8 @@ export function CustomizedProductForm({ onSubmit, onCancel, loading, isAdmin }: 
             <label className={lbl}>Category</label>
             <select {...register('category')} className={inp()}>
               <option value="">Select category…</option>
-              {FURNITURE_CATEGORIES.map(c => (
-                <option key={c.value} value={c.value}>{c.label}</option>
+              {lists.categories.map(c => (
+                <option key={c.name} value={c.name}>{c.name}</option>
               ))}
             </select>
           </div>
@@ -168,7 +164,7 @@ export function CustomizedProductForm({ onSubmit, onCancel, loading, isAdmin }: 
             <label className={lbl}>Material / Family</label>
             <select {...register('family')} className={inp()}>
               <option value="">Select material…</option>
-              {FAMILY_MATERIALS.map(m => (
+              {lists.materials.map(m => (
                 <option key={m} value={m}>{m}</option>
               ))}
             </select>
@@ -319,9 +315,7 @@ export function CustomizedProductForm({ onSubmit, onCancel, loading, isAdmin }: 
             <div>
               <label className={lbl}>GST Rate (%)</label>
               <select {...register('gst_pct')} className={inp()}>
-                {[0, 5, 12, 18, 28].map(r => (
-                  <option key={r} value={r}>{r}%</option>
-                ))}
+                {GST_CHOICES.map((rate) => <option key={rate} value={rate}>{rate}%</option>)}
               </select>
             </div>
 

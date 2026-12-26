@@ -1,7 +1,11 @@
 import { redirect } from 'next/navigation'
 import { DashboardShell } from '@/components/layout/dashboard-shell'
 import type { Profile } from '@/lib/types/database'
-import { getCurrentUserProfile } from '@/lib/server/context'
+import { AppSettingsProvider } from '@/components/providers/app-settings'
+import { accessFor } from '@/lib/access'
+import { DEFAULT_LISTS } from '@/lib/lists'
+import { getCurrentAccess } from '@/lib/server/access'
+import { getLists } from '@/lib/server/lists'
 
 // Demo profile used when NEXT_PUBLIC_DEMO_MODE=true
 const DEMO_PROFILE: Profile = {
@@ -25,17 +29,25 @@ export default async function DashboardLayout({
 }) {
   // DEMO MODE: skip Supabase entirely, render with mock admin profile
   if (process.env.NEXT_PUBLIC_DEMO_MODE === 'true') {
-    return <DashboardShell profile={DEMO_PROFILE}>{children}</DashboardShell>
+    return (
+      <AppSettingsProvider access={accessFor(DEMO_PROFILE, null)} lists={DEFAULT_LISTS}>
+        <DashboardShell profile={DEMO_PROFILE}>{children}</DashboardShell>
+      </AppSettingsProvider>
+    )
   }
 
   // ── Auth guard + profile ──────────────────────────────────────────────────
   // Shared with the page and its data helpers: one check and one profile read
   // per request.
-  const { user, profile } = await getCurrentUserProfile()
+  const [current, lists] = await Promise.all([getCurrentAccess(), getLists()])
 
-  if (!user || !profile) {
+  if (!current) {
     redirect('/login')
   }
 
-  return <DashboardShell profile={profile}>{children}</DashboardShell>
+  return (
+    <AppSettingsProvider access={current.access} lists={lists}>
+      <DashboardShell profile={current.profile}>{children}</DashboardShell>
+    </AppSettingsProvider>
+  )
 }

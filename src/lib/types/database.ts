@@ -35,7 +35,8 @@ export type ActivityType =
   | 'stage'
   | 'approval'
 
-export type ProductType = 'existing' | 'new' | 'customized'
+/** 'existing', 'new', 'customized', or a type the admin added. */
+export type ProductType = string
 
 export type DiscountType = 'percentage' | 'flat'
 
@@ -63,6 +64,8 @@ export interface Profile {
   phone: string | null
   annual_target: number
   max_discount_pct: number | null
+  /** A role made by the admin (app_roles, migration 0025); empty = the built-in role. */
+  custom_role_id?: string | null
   avatar_url: string | null
   created_at: string
   updated_at: string
@@ -204,6 +207,8 @@ export interface Quotation {
   lead_id: string | null
   customer_id: string | null
   title: string | null
+  /** YYYY-MM-DD (migration 0024); empty = the day it was made. */
+  quotation_date?: string | null
   stage: QuotationStage
   subtotal: number
   discount_total: number

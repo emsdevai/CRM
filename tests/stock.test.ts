@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { carryTaken, holdsStock, sameQuantities, unitsTaken, unitsToReturn } from '../src/lib/stock'
+import { carryTaken, sameQuantities, unitsTaken, unitsToReturn } from '../src/lib/stock'
 
 test('a sale takes what was asked for, but never more than is on the shelf', () => {
   assert.equal(unitsTaken(5, 2), 2)
@@ -57,14 +57,7 @@ test('what a product took is carried over to the rewritten lines, once', () => {
   assert.deepEqual(carryTaken(before, after), [2, 0, null, null])
 })
 
-test('only a sent quotation holds stock', () => {
-  assert.equal(holdsStock('Sent'), true)
-  for (const stage of ['Draft', 'Pending Approval', 'Converted', 'Rejected', null, undefined]) {
-    assert.equal(holdsStock(stage), false)
-  }
-})
-
-test('a hold released gives back exactly what it held', () => {
+test('an older quotation gives back exactly what it held', () => {
   // 3 wanted, 1 on the shelf: 1 held, and 1 comes back on cancel
   const held = unitsTaken(1, 3)
   assert.equal(held, 1)

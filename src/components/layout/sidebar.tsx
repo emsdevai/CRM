@@ -17,12 +17,15 @@ import {
   Settings,
   LayoutGrid,
   Truck,
+  ClipboardList,
   LogOut,
   X,
   type LucideIcon,
 } from 'lucide-react'
 import { cn, getInitials } from '@/lib/utils'
 import { NAV_ITEMS } from '@/lib/constants'
+import { canOpen, tabOfPath } from '@/lib/access'
+import { useAccess } from '@/components/providers/app-settings'
 import { RoleBadge } from '@/components/shared/role-badge'
 import { logout } from '@/app/(auth)/login/action'
 import type { Profile } from '@/lib/types/database'
@@ -45,13 +48,14 @@ const ICON_MAP: Record<string, LucideIcon> = {
   Settings,
   LayoutGrid,
   Truck,
+  ClipboardList,
 }
 
 // The menu reads as four runs — overview, selling, stock, running the business —
 // separated by a hairline. A page that is in none of them joins the last run.
 const NAV_GROUPS: string[][] = [
   ['/dashboard'],
-  ['/leads', '/customers', '/quotations', '/invoices', '/deliveries'],
+  ['/leads', '/customers', '/orders', '/quotations', '/invoices', '/deliveries'],
   ['/inventory', '/catalog', '/scan'],
 ]
 
@@ -74,11 +78,12 @@ interface SidebarProps {
 // ---------------------------------------------------------------------------
 export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
   const pathname = usePathname()
+  const access = useAccess()
 
   const filteredNavItems = NAV_ITEMS.filter((item) => {
-    if (item.adminOnly && profile?.role !== 'admin') return false
-    if (item.managerUp && profile?.role === 'salesperson') return false
-    return true
+    if (item.adminOnly) return access.role === 'admin'
+    const tab = tabOfPath(item.href)
+    return tab !== null && canOpen(access, tab)
   })
 
   const userInitials = getInitials(profile?.name)
@@ -209,7 +214,7 @@ export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
               </p>
               {profile?.role && (
                 <div className="mt-1">
-                  <RoleBadge role={profile.role} />
+                  <RoleBadge role={profile.role} name={access.roleName} />
                 </div>
               )}
             </div>

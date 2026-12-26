@@ -7,7 +7,6 @@ import {
   carryTaken,
   deletedProductError,
   findShortfalls,
-  holdsStock,
   unitsTaken,
   unitsToReturn,
   type ShortfallLine,
@@ -77,12 +76,8 @@ async function changeCounts(
   return 0
 }
 
-/**
- * Takes each line's quantity off the shelf. Returns, per line, the units that
- * actually left it. `sold: false` is a hold for a quotation: the units leave the
- * shelf but are not yet counted as sold.
- */
-export async function takeStock(supabase: Db, lines: StockLine[], { sold = true } = {}): Promise<number[]> {
+/** Takes each line's quantity off the shelf. Returns, per line, the units that actually left it. */
+export async function takeStock(supabase: Db, lines: StockLine[]): Promise<number[]> {
   const db = stockDb(supabase)
   const taken: number[] = []
   for (const line of lines) {
@@ -94,14 +89,14 @@ export async function takeStock(supabase: Db, lines: StockLine[], { sold = true 
     taken.push(
       await changeCounts(db, line.product_id, (product) => {
         const moved = unitsTaken(product.stock, qty)
-        return { stock: (product.stock ?? 0) - moved, sold_count: (product.sold_count ?? 0) + (sold ? qty : 0), moved }
+        return { stock: (product.stock ?? 0) - moved, sold_count: (product.sold_count ?? 0) + qty, moved }
       }),
     )
   }
   return taken
 }
 
-/** Puts lines back on the shelf (an invoice deleted, a hold released). Returns the units returned. */
+/** Puts lines back on the shelf (an invoice deleted, or `sold: false` for a quotation's old hold). Returns the units returned. */
 export async function returnStock(supabase: Db, lines: StockLine[], { sold = true } = {}): Promise<number> {
   const db = stockDb(supabase)
   let returned = 0
@@ -184,122 +179,40 @@ export function saleDb(supabase: Db): Db {
 }
 
 // ---------------------------------------------------------------------------
-// Quotations: stock held while a quotation is Sent
+// Quotations: giving back stock held by older quotations
 // ---------------------------------------------------------------------------
-
-export interface HoldResult {
-  /** False until migration 0020 has added quotation_items.stock_taken; nothing is held without it. */
-  supported: boolean
-  held: number
-  released: number
-  /** Lines that could not be held in full because the shelf did not have enough. */
-  short: { name: string; wanted: number; held: number }[]
-}
 
 interface QuotationLine extends StockLine {
   id: string
-  name: string | null
 }
 
-async function setQuotationHold(supabase: Db, quotationId: string, mode: 'by-stage' | 'release'): Promise<HoldResult> {
+/**
+ * Gives back whatever a quotation still holds from when quotations held stock,
+ * and returns the units. Nothing to do for newer ones, or once migration 0027
+ * has been run. Safe to call again.
+ */
+export async function releaseQuotationHold(supabase: Db, quotationId: string): Promise<number> {
   const db = stockDb(supabase)
-  const result: HoldResult = { supported: true, held: 0, released: 0, short: [] }
-
   const { data: lines, error } = await db
     .from('quotation_items')
-    .select('id, product_id, qty, name, stock_taken')
+    .select('id, product_id, qty, stock_taken')
     .eq('quotation_id', quotationId)
+    .not('stock_taken', 'is', null)
   if (error) {
     if (!isMissingColumnError(error)) console.error('[stock] could not read quotation lines', quotationId, error.message)
-    return { ...result, supported: false }
+    return 0
   }
 
-  let hold = false
-  if (mode === 'by-stage') {
-    const { data: quotation } = await db.from('quotations').select('stage').eq('id', quotationId).maybeSingle()
-    hold = holdsStock((quotation as { stage?: string } | null)?.stage)
-  }
-
+  let released = 0
   for (const line of (lines ?? []) as QuotationLine[]) {
-    const qty = Math.max(0, Math.floor(Number(line.qty) || 0))
-    if (!line.product_id) continue
-    const current = line.stock_taken ?? null
-
-    if (hold && current === null && qty > 0) {
-      // Mark the line first, and only move stock if this call was the one that
-      // marked it: two saves at once cannot both hold the same line.
-      const { data: mine } = await db.from('quotation_items').update({ stock_taken: 0 }).eq('id', line.id).is('stock_taken', null).select('id')
-      if (!mine || mine.length === 0) continue
-      const [moved] = await takeStock(supabase, [{ product_id: line.product_id, qty }], { sold: false })
-      if (moved > 0) await db.from('quotation_items').update({ stock_taken: moved }).eq('id', line.id)
-      result.held += moved
-      if (moved < qty) result.short.push({ name: line.name ?? 'Item', wanted: qty, held: moved })
-    } else if (!hold && current !== null) {
-      const { data: mine } = await db.from('quotation_items').update({ stock_taken: null }).eq('id', line.id).eq('stock_taken', current).select('id')
-      if (!mine || mine.length === 0) continue
-      result.released += await returnStock(supabase, [{ product_id: line.product_id, qty: Math.max(qty, current), stock_taken: current }], { sold: false })
-    }
+    const current = line.stock_taken ?? 0
+    // Empty the line first, and only move stock if this call was the one that
+    // emptied it: two saves at once cannot both give back the same units.
+    const { data: mine } = await db.from('quotation_items').update({ stock_taken: null }).eq('id', line.id).eq('stock_taken', current).select('id')
+    if (!mine || mine.length === 0) continue
+    released += await returnStock(supabase, [{ product_id: line.product_id, qty: Math.max(Number(line.qty) || 0, current), stock_taken: current }], { sold: false })
   }
-  return result
-}
-
-/**
- * Brings a quotation's hold in line with its stage: a Sent quotation holds its
- * lines, any other stage holds nothing. Safe to call again and again; call it
- * after anything that creates a quotation, changes its stage or rewrites its lines.
- */
-export function syncQuotationHold(supabase: Db, quotationId: string): Promise<HoldResult> {
-  return setQuotationHold(supabase, quotationId, 'by-stage')
-}
-
-/** Gives back whatever a quotation holds, whatever its stage: before its lines are rewritten, or it is deleted. */
-export function releaseQuotationHold(supabase: Db, quotationId: string): Promise<HoldResult> {
-  return setQuotationHold(supabase, quotationId, 'release')
-}
-
-export interface ProductHold {
-  quotation_id: string
-  quote_no: string | null
-  units: number
-  /** The lead or customer the quotation is for. */
-  for_name: string | null
-  owner_name: string | null
-}
-
-/**
- * The sent quotations holding units of a product, so "out of stock" can be
- * explained on the product page. Read with the service key: a salesperson sees
- * that a colleague's quotation holds the stock (number, customer, owner), not
- * the quotation itself.
- */
-export async function readProductHolds(supabase: Db, productId: string): Promise<ProductHold[]> {
-  const db = stockDb(supabase)
-  const { data: lines, error } = await db
-    .from('quotation_items')
-    .select('quotation_id, stock_taken')
-    .eq('product_id', productId)
-    .gt('stock_taken', 0)
-  if (error || !lines || lines.length === 0) return []
-
-  const units = new Map<string, number>()
-  for (const line of lines as { quotation_id: string; stock_taken: number }[]) {
-    units.set(line.quotation_id, (units.get(line.quotation_id) ?? 0) + line.stock_taken)
-  }
-
-  const { data: quotations } = await db
-    .from('quotations')
-    .select('*, lead:leads(name), customer:customers(name), owner:profiles!quotations_created_by_fkey(name)')
-    .in('id', [...units.keys()])
-    .eq('stage', 'Sent')
-    .order('created_at', { ascending: true })
-
-  return ((quotations ?? []) as Record<string, any>[]).map((q) => ({
-    quotation_id: q.id,
-    quote_no: q.quote_no ?? null,
-    units: units.get(q.id) ?? 0,
-    for_name: q.lead?.name ?? q.customer?.name ?? null,
-    owner_name: q.owner?.name ?? null,
-  }))
+  return released
 }
 
 /**

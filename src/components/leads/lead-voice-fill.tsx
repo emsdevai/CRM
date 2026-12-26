@@ -4,86 +4,27 @@
 // customer in their own words (English, Hindi or a mix); the details are picked
 // out and placed in the form for them to check. Nothing is saved from here.
 
-import { useEffect, useRef, useState } from 'react'
+import { useState } from 'react'
 import { toast } from 'sonner'
 import { Loader2, Mic, Sparkles, Square } from 'lucide-react'
 import { cn } from '@/lib/utils'
+import { useSpeech } from '@/hooks/use-speech'
 import { LEAD_DRAFT_MAX_INPUT, type LeadDraft } from '@/lib/ai/lead-draft'
-
-type Recognition = {
-  lang: string
-  continuous: boolean
-  interimResults: boolean
-  onresult: ((event: any) => void) | null
-  onerror: ((event: any) => void) | null
-  onend: (() => void) | null
-  start: () => void
-  stop: () => void
-}
 
 const LANGUAGES = [
   { code: 'hi-IN', label: 'हिन्दी' },
   { code: 'en-IN', label: 'English' },
 ] as const
 
-function recognitionClass(): (new () => Recognition) | null {
-  if (typeof window === 'undefined') return null
-  const w = window as any
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null
-}
-
 export function LeadVoiceFill({ onFill }: { onFill: (draft: LeadDraft) => void }) {
   const [text, setText] = useState('')
-  const [interim, setInterim] = useState('')
   const [language, setLanguage] = useState<(typeof LANGUAGES)[number]['code']>('hi-IN')
-  const [listening, setListening] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [canListen, setCanListen] = useState(false)
-  const recognitionRef = useRef<Recognition | null>(null)
-
-  useEffect(() => {
-    setCanListen(recognitionClass() !== null)
-    return () => recognitionRef.current?.stop()
-  }, [])
-
-  function startListening() {
-    const Recognizer = recognitionClass()
-    if (!Recognizer) return
-    const recognition = new Recognizer()
-    recognition.lang = language
-    recognition.continuous = true
-    recognition.interimResults = true
-    recognition.onresult = (event) => {
-      let heard = ''
-      let partial = ''
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        const result = event.results[i]
-        if (result.isFinal) heard += result[0].transcript
-        else partial += result[0].transcript
-      }
-      if (heard) setText((current) => `${current} ${heard}`.trim().slice(0, LEAD_DRAFT_MAX_INPUT))
-      setInterim(partial)
-    }
-    recognition.onerror = (event) => {
-      if (event?.error === 'not-allowed' || event?.error === 'service-not-allowed') {
-        toast.error('Microphone access was refused. Allow it in the browser, or type instead.')
-      } else if (event?.error && event.error !== 'no-speech' && event.error !== 'aborted') {
-        toast.error('Could not hear that. Please try again, or type instead.')
-      }
-    }
-    recognition.onend = () => {
-      setListening(false)
-      setInterim('')
-      recognitionRef.current = null
-    }
-    recognitionRef.current = recognition
-    try {
-      recognition.start()
-      setListening(true)
-    } catch {
-      setListening(false)
-    }
-  }
+  const { canListen, listening, interim, start: startListening, stop: stopListening } = useSpeech({
+    lang: language,
+    onText: (heard) => setText((current) => `${current} ${heard}`.trim().slice(0, LEAD_DRAFT_MAX_INPUT)),
+    onProblem: (message) => toast.error(message),
+  })
 
   async function fill() {
     const said = text.trim()
@@ -91,7 +32,7 @@ export function LeadVoiceFill({ onFill }: { onFill: (draft: LeadDraft) => void }
       toast.error('Say or type a little about the customer first.')
       return
     }
-    recognitionRef.current?.stop()
+    stopListening()
     setBusy(true)
     try {
       const response = await fetch('/api/ai/lead-draft', {
@@ -156,7 +97,7 @@ export function LeadVoiceFill({ onFill }: { onFill: (draft: LeadDraft) => void }
         {canListen && (
           <button
             type="button"
-            onClick={listening ? () => recognitionRef.current?.stop() : startListening}
+            onClick={listening ? stopListening : startListening}
             disabled={busy}
             className={cn(
               'inline-flex items-center gap-1.5 rounded-lg px-3 py-2 text-sm font-medium transition-colors disabled:opacity-50',
@@ -181,7 +122,7 @@ export function LeadVoiceFill({ onFill }: { onFill: (draft: LeadDraft) => void }
         {listening && <span className="text-xs text-red-700" role="status">Listening…</span>}
         {!canListen && (
           <span className="text-xs text-zinc-500">
-            This browser cannot listen — use the microphone key on the phone keyboard, or type.
+            This browser cannot listen. Use Chrome, Edge or Safari to speak, or type.
           </span>
         )}
       </div>

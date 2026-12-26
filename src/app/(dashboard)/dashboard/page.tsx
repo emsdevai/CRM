@@ -12,6 +12,8 @@ import {
 } from '@/lib/actions/dashboard'
 import { getPendingApprovalsCount } from '@/lib/actions/analytics'
 import { getDeliverySummary } from '@/lib/actions/deliveries'
+import { ExportButton } from '@/components/export/export-button'
+import { OrderAlertsCard } from '@/components/orders/order-alerts'
 import { DeliveriesWidget } from '@/components/deliveries/deliveries-widget'
 import { AskBar } from '@/components/dashboard/ask-bar'
 import { Spotlight } from '@/components/dashboard/spotlight'
@@ -275,6 +277,11 @@ export default async function DashboardPage() {
                 <ScanLine className="h-4 w-4" aria-hidden="true" />
                 Scan a product
               </Link>
+              <ExportButton
+                dataset="analytics"
+                label="Export sales"
+                className="rounded-full border-white/20 bg-white/[0.08] px-4 py-2.5 font-semibold text-white hover:bg-white/[0.16]"
+              />
             </div>
           </div>
         </Spotlight>
@@ -287,6 +294,8 @@ export default async function DashboardPage() {
           annualTarget={profile?.role === 'salesperson' ? (profile.annual_target ?? null) : null}
         />
       </div>
+
+      <OrderAlertsCard place="dashboard" />
 
       {/* Headline figures: each counts up and opens its page */}
       <div className="grid grid-cols-2 gap-3 sm:gap-4 lg:grid-cols-4">

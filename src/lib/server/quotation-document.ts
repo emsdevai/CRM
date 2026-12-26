@@ -11,8 +11,7 @@ import {
   type QuotationDocCompany,
   type QuotationDocParty,
 } from "@/lib/documents/quotation-html";
-import { quotationLabel } from "@/lib/quotation";
-import { toISTDate } from "@/lib/utils/dates";
+import { quotationDay, quotationLabel } from "@/lib/quotation";
 import { documentImage } from "@/lib/utils/document-image";
 import { resolveGstSupply } from "@/lib/gst";
 import { normalizeTaxType, parseTerms } from "@/lib/document-totals";
@@ -136,7 +135,7 @@ export async function renderQuotationDocument(
 
   const html = renderQuotationHtml({
     quoteNo: quotationLabel(q as { id: string; quote_no?: string | null }),
-    date: toISTDate(q.created_at),
+    date: quotationDay(q as { quotation_date?: string | null; created_at: string }),
     party,
     items: items.map((item) => {
       // A small cached copy of the photo: the page no longer waits for full-size files.

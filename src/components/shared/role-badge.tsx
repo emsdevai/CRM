@@ -15,10 +15,12 @@ const ROLE_LABELS: Record<Role, string> = {
 
 interface RoleBadgeProps {
   role: Role
+  /** The name of a role the admin made; shown instead of the built-in one. */
+  name?: string
   className?: string
 }
 
-export function RoleBadge({ role, className }: RoleBadgeProps) {
+export function RoleBadge({ role, name, className }: RoleBadgeProps) {
   return (
     <span
       className={cn(
@@ -27,7 +29,7 @@ export function RoleBadge({ role, className }: RoleBadgeProps) {
         className,
       )}
     >
-      {ROLE_LABELS[role] ?? role}
+      {name ?? ROLE_LABELS[role] ?? role}
     </span>
   )
 }

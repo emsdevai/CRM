@@ -7,7 +7,6 @@ export interface NavItem {
   href: string
   icon: string
   adminOnly?: boolean
-  managerUp?: boolean
 }
 
 export const NAV_ITEMS: NavItem[] = [
@@ -25,6 +24,11 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Customers',
     href:  '/customers',
     icon:  'UserCheck',
+  },
+  {
+    label: 'Orders',
+    href:  '/orders',
+    icon:  'ClipboardList',
   },
   {
     label: 'Quotations',
@@ -60,7 +64,6 @@ export const NAV_ITEMS: NavItem[] = [
     label: 'Analytics',
     href:  '/analytics',
     icon:  'BarChart3',
-    managerUp: true,
   },
   {
     label: 'HR',
@@ -90,17 +93,17 @@ export const FURNITURE_CATEGORIES = [
   {
     value: 'Bedroom',
     label: 'Bedroom',
-    subcategories: ['Beds', 'Wardrobes', 'Nightstands', 'Dressers', 'Vanity Tables'],
+    subcategories: ['Beds', 'Bed with Side Table', 'Bedside Table', 'Wardrobes', 'Nightstands', 'Dressers', 'Vanity Tables'],
   },
   {
     value: 'Dining',
     label: 'Dining',
-    subcategories: ['Dining Tables', 'Dining Chairs', 'Bar Units', 'Crockery Units'],
+    subcategories: ['Dining Set', 'Dining Tables', 'Dining Chairs', 'Bar Units', 'Crockery Units'],
   },
   {
     value: 'Office',
     label: 'Office',
-    subcategories: ['Office Chairs', 'Office Desks', 'Bookshelves', 'Filing Cabinets'],
+    subcategories: ['Office Set', 'Office Chairs', 'Office Desks', 'Bookshelves', 'Filing Cabinets'],
   },
   {
     value: 'Outdoor',
@@ -150,18 +153,8 @@ export const LEAD_SOURCES = [
 ] as const
 
 // ---------------------------------------------------------------------------
-// GST rates by category
+// GST
 // ---------------------------------------------------------------------------
-export const GST_RATES: Record<string, number> = {
-  'Living Room': 18,
-  Bedroom: 18,
-  Dining: 18,
-  Office: 18,
-  Outdoor: 12,
-  Storage: 18,
-  Decor: 12,
-}
-
 export const DEFAULT_GST_RATE = 18
 
 // ---------------------------------------------------------------------------

@@ -7,6 +7,7 @@ import { z } from 'zod'
 import { toast } from 'sonner'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
 import { createTeamMember, updateTeamMember } from '@/lib/actions/admin'
+import { setPersonRole } from '@/lib/actions/setup'
 import { cn } from '@/lib/utils'
 import type { Profile, Role } from '@/lib/types/database'
 
@@ -15,11 +16,16 @@ import type { Profile, Role } from '@/lib/types/database'
 // ---------------------------------------------------------------------------
 const baseSchema = z.object({
   name: z.string().min(2, 'Name must be at least 2 characters'),
-  role: z.enum(['admin', 'manager', 'salesperson']),
+  // a built-in role, or the id of a role the admin made
+  role: z.string().min(1),
   manager_id: z.string().nullable().optional(),
   phone: z.string().nullable().optional(),
   annual_target: z.coerce.number().min(0, 'Target must be 0 or more'),
-  max_discount_pct: z.coerce.number().min(0).max(100).nullable().optional(),
+  // an empty box means "no limit of their own", not 0%
+  max_discount_pct: z.preprocess(
+    (value) => (value === '' || value === null || value === undefined ? null : Number(value)),
+    z.number().min(0).max(100).nullable(),
+  ),
 })
 
 const createSchema = baseSchema.extend({
@@ -39,6 +45,7 @@ interface TeamMemberFormProps {
   mode: 'create' | 'edit'
   member?: Profile & { manager?: { id: string; name: string | null } | null }
   managers: Array<{ id: string; name: string | null; role: Role }>
+  roles: { id: string; name: string; base_role: Role }[]
   currentUserId: string
   onSuccess: () => void
   onCancel: () => void
@@ -84,6 +91,7 @@ export function TeamMemberForm({
   mode,
   member,
   managers,
+  roles,
   currentUserId,
   onSuccess,
   onCancel,
@@ -104,7 +112,7 @@ export function TeamMemberForm({
       name: member?.name ?? '',
       email: '',
       password: '',
-      role: (member?.role as 'admin' | 'manager' | 'salesperson') ?? 'salesperson',
+      role: member?.custom_role_id ?? member?.role ?? 'salesperson',
       manager_id: member?.manager_id ?? undefined,
       phone: member?.phone ?? '',
       annual_target: member?.annual_target ?? 0,
@@ -113,13 +121,15 @@ export function TeamMemberForm({
   })
 
   const selectedRole = watch('role')
+  const customRole = roles.find((role) => role.id === selectedRole)
+  const baseRole = customRole?.base_role ?? selectedRole
 
   // Reset on member change
   useEffect(() => {
     if (member) {
       reset({
         name: member.name ?? '',
-        role: member.role as 'admin' | 'manager' | 'salesperson',
+        role: member.custom_role_id ?? member.role,
         manager_id: member.manager_id ?? undefined,
         phone: member.phone ?? '',
         annual_target: member.annual_target ?? 0,
@@ -132,9 +142,10 @@ export function TeamMemberForm({
     setSubmitting(true)
     try {
       if (isEdit && member) {
+        const { error: roleError } = await setPersonRole(member.id, values.role)
+        if (roleError) { toast.error(roleError); return }
         const { error } = await updateTeamMember(member.id, {
           name: values.name,
-          role: values.role,
           manager_id: values.manager_id || null,   // '' → null (no manager)
           phone: values.phone ?? undefined,
           annual_target: values.annual_target,
@@ -231,11 +242,13 @@ export function TeamMemberForm({
           <option value="salesperson">Salesperson</option>
           <option value="manager">Manager</option>
           <option value="admin">Admin</option>
+          {roles.map((role) => <option key={role.id} value={role.id}>{role.name}</option>)}
         </select>
+        <p className="mt-1 text-xs text-zinc-500">What each role can see is set under Admin → Roles.</p>
       </Field>
 
       {/* Manager — shown for salesperson */}
-      {selectedRole === 'salesperson' && (
+      {baseRole === 'salesperson' && (
         <Field label="Reports To (Manager)" error={errors.manager_id?.message}>
           <select
             {...register('manager_id')}
@@ -277,7 +290,7 @@ export function TeamMemberForm({
       </Field>
 
       {/* Max Discount % — salesperson only */}
-      {selectedRole === 'salesperson' && (
+      {baseRole === 'salesperson' && (
         <Field
           label="Max Discount % Override"
           error={(errors as any).max_discount_pct?.message}

@@ -4,7 +4,8 @@ import { useForm, type Resolver } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { Loader2, Tag, CalendarDays, Percent, IndianRupee, Layers, Boxes } from 'lucide-react'
 import { cn } from '@/lib/utils'
-import { FAMILY_MATERIALS, FURNITURE_CATEGORIES, SUBCATEGORIES_BY_CATEGORY } from '@/lib/constants'
+import { useLists } from '@/components/providers/app-settings'
+import { subcategoriesOf, withCurrent } from '@/lib/lists'
 import { offerSchema, type OfferFormValues } from '@/lib/validations'
 import type { Offer } from '@/lib/types/database'
 
@@ -44,7 +45,10 @@ export function OfferForm({ offer, onSubmit, onCancel, loading }: OfferFormProps
 
   const watchedDiscountType = watch('discount_type')
   const watchedCategory = watch('category')
-  const subcategories = watchedCategory ? (SUBCATEGORIES_BY_CATEGORY[watchedCategory] ?? []) : []
+  const lists = useLists()
+  const subcategories = watchedCategory
+    ? withCurrent(subcategoriesOf(lists, watchedCategory), watchedCategory === offer?.category ? offer?.subcategory : null)
+    : []
 
   const inputCls = (hasError: boolean) =>
     cn(
@@ -90,9 +94,9 @@ export function OfferForm({ offer, onSubmit, onCancel, loading }: OfferFormProps
           className={inputCls(!!errors.category)}
         >
           <option value="">All Categories</option>
-          {FURNITURE_CATEGORIES.map((cat) => (
-            <option key={cat.value} value={cat.value}>
-              {cat.label}
+          {withCurrent(lists.categories.map((c) => c.name), offer?.category).map((name) => (
+            <option key={name} value={name}>
+              {name}
             </option>
           ))}
         </select>
@@ -133,7 +137,7 @@ export function OfferForm({ offer, onSubmit, onCancel, loading }: OfferFormProps
         </label>
         <select id="offer-family" {...register('family')} className={inputCls(false)}>
           <option value="">All materials</option>
-          {FAMILY_MATERIALS.map((material) => (
+          {withCurrent(lists.materials, offer?.family).map((material) => (
             <option key={material} value={material}>{material}</option>
           ))}
         </select>

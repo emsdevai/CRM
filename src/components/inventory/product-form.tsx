@@ -8,14 +8,9 @@ import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { compressImage } from '@/lib/utils/compress-image'
 import { generateNextSku } from '@/lib/actions/inventory'
-import {
-  FURNITURE_CATEGORIES,
-  SUBCATEGORIES_BY_CATEGORY,
-  FAMILY_MATERIALS,
-  PRODUCT_TYPES,
-  GST_RATES,
-  DEFAULT_GST_RATE,
-} from '@/lib/constants'
+import { DEFAULT_GST_RATE } from '@/lib/constants'
+import { GST_CHOICES, gstOf, subcategoriesOf, withCurrent } from '@/lib/lists'
+import { useLists } from '@/components/providers/app-settings'
 import { productSchema, type ProductFormValues } from '@/lib/validations'
 import { createClient } from '@/lib/supabase/client'
 import type { Product } from '@/lib/types/database'
@@ -42,6 +37,7 @@ export function ProductForm({
   isAdmin,
 }: ProductFormProps) {
   const supabase = createClient()
+  const lists = useLists()
 
   const [skuGenerating, setSkuGenerating] = useState(false)
   const [imageFile, setImageFile] = useState<File | null>(null)
@@ -86,16 +82,24 @@ export function ProductForm({
   const watchedCost = watch('cost')
 
   // Auto-update subcategories when category changes
+  // (a value saved earlier stays selectable even if it has left the admin's list)
   const subcategories = watchedCategory
-    ? (SUBCATEGORIES_BY_CATEGORY[watchedCategory] ?? [])
+    ? withCurrent(
+        subcategoriesOf(lists, watchedCategory),
+        watchedCategory === product?.category ? product?.subcategory : null,
+      )
     : []
+  const gstChoices = [...new Set([...GST_CHOICES, ...lists.categories.map((c) => c.gst), Number(product?.gst_pct ?? DEFAULT_GST_RATE)])]
+    .sort((a, b) => a - b)
 
-  // Auto-fill GST rate based on category
-  useEffect(() => {
-    if (watchedCategory && GST_RATES[watchedCategory] != null) {
-      setValue('gst_pct', GST_RATES[watchedCategory])
-    }
-  }, [watchedCategory, setValue])
+  // Choosing another category starts from that category's GST. Only when the person
+  // changes it: opening a saved product must never replace its own GST.
+  const categoryField = register('category', {
+    onChange: (e: React.ChangeEvent<HTMLSelectElement>) => {
+      setValue('subcategory', '')
+      if (e.target.value) setValue('gst_pct', gstOf(lists, e.target.value))
+    },
+  })
 
   // Auto-calculate margin_pct when cost + price are both entered (admin only)
   useEffect(() => {
@@ -374,13 +378,13 @@ export function ProductForm({
           </label>
           <select
             id="category"
-            {...register('category')}
+            {...categoryField}
             className={inputCls(!!errors.category)}
           >
             <option value="">Select category</option>
-            {FURNITURE_CATEGORIES.map((cat) => (
-              <option key={cat.value} value={cat.value}>
-                {cat.label}
+            {withCurrent(lists.categories.map((c) => c.name), product?.category).map((name) => (
+              <option key={name} value={name}>
+                {name}
               </option>
             ))}
           </select>
@@ -415,7 +419,7 @@ export function ProductForm({
             className={inputCls(!!errors.family)}
           >
             <option value="">Select material</option>
-            {FAMILY_MATERIALS.map((fam) => (
+            {withCurrent(lists.materials, product?.family).map((fam) => (
               <option key={fam} value={fam}>
                 {fam}
               </option>
@@ -434,7 +438,7 @@ export function ProductForm({
           className={inputCls(!!errors.type)}
         >
           <option value="">Select type</option>
-          {PRODUCT_TYPES.map((t) => (
+          {withCurrent(lists.productTypes, product?.type).map((t) => (
             <option key={t} value={t}>
               {t.charAt(0).toUpperCase() + t.slice(1)}
             </option>
@@ -468,8 +472,9 @@ export function ProductForm({
             {...register('gst_pct')}
             className={inputCls(!!errors.gst_pct)}
           >
-            <option value={12}>12%</option>
-            <option value={18}>18%</option>
+            {gstChoices.map((rate) => (
+              <option key={rate} value={rate}>{rate}%</option>
+            ))}
           </select>
           {errors.gst_pct && <p className={errorCls}>{errors.gst_pct.message}</p>}
         </div>

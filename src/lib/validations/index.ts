@@ -113,7 +113,7 @@ export const productSchema = z.object({
   category: z.string().max(100).optional().or(z.literal('')),
   subcategory: z.string().max(100).optional().or(z.literal('')),
   family: z.string().max(100).optional().or(z.literal('')),
-  type: z.enum(['existing', 'new', 'customized']).optional().nullable(),
+  type: z.string().max(60).optional().nullable(),
   cost: positiveNumeric.optional().nullable(),
   price: z.coerce
     .number({ message: 'Price must be a number' })

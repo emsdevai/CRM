@@ -4,6 +4,8 @@ import { getDeliveryBucket, dueLabel } from '@/lib/delivery'
 import { quotationLabel } from '@/lib/quotation'
 import { addDays, formatDay12, istDayStart, toISTDate, todayIST } from '@/lib/utils/dates'
 import { formatCurrency } from '@/lib/utils'
+import { canOpen, tabOfPath } from '@/lib/access'
+import { getCurrentAccess } from './access'
 import type { SessionContext } from './context'
 import { fetchDeliveries, summariseItems } from './deliveries'
 
@@ -294,7 +296,14 @@ export async function buildNotificationFeed(ctx: SessionContext): Promise<Notifi
   ]
 
   const settled = await Promise.allSettled(sources)
-  const items = settled.flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
+  // Only what leads to a tab this person has.
+  const current = await getCurrentAccess()
+  const items = settled
+    .flatMap((result) => (result.status === 'fulfilled' ? result.value : []))
+    .filter((item) => {
+      const tab = tabOfPath(item.href)
+      return current !== null && (tab === null || canOpen(current.access, tab))
+    })
 
   items.sort((a, b) => {
     const bySeverity = SEVERITY_ORDER[a.severity] - SEVERITY_ORDER[b.severity]

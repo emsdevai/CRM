@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from 'next/navigation'
 import { Plus, Search, X, LayoutList, LayoutGrid, Filter } from 'lucide-react'
 import * as Dialog from '@radix-ui/react-dialog'
 import { toast } from 'sonner'
+import { ExportButton } from '@/components/export/export-button'
 import { PageHeader } from '@/components/shared/page-header'
 import { LeadForm } from '@/components/leads/lead-form'
 import { LeadTable } from '@/components/leads/lead-table'
@@ -108,7 +109,8 @@ export function LeadsShell({
       <PageHeader
         title="Leads"
         description="Track and manage your sales pipeline"
-        actions={
+        actions={<>
+          <ExportButton dataset="leads" />
           <Dialog.Root open={dialogOpen} onOpenChange={setDialogOpen}>
             <Dialog.Trigger asChild>
               <button
@@ -171,7 +173,7 @@ export function LeadsShell({
               </Dialog.Content>
             </Dialog.Portal>
           </Dialog.Root>
-        }
+        </>}
       />
 
       {/* ── Stats row ───────────────────────────────────────────────────────── */}

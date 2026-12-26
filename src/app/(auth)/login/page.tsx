@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useTransition } from 'react'
+import { ALERTS_SHOWN_KEY } from '@/lib/orders'
 import { useForm } from 'react-hook-form'
 import { zodResolver } from '@hookform/resolvers/zod'
 import { z } from 'zod'
@@ -36,6 +37,10 @@ export default function LoginPage() {
 
   function onSubmit(values: LoginFormValues) {
     setServerError(null)
+    // Signing in again shows the order notifications again.
+    try {
+      Object.keys(sessionStorage).filter((key) => key.startsWith(ALERTS_SHOWN_KEY)).forEach((key) => sessionStorage.removeItem(key))
+    } catch { /* storage is off */ }
 
     startTransition(async () => {
       const formData = new FormData()
