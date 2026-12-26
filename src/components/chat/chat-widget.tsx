@@ -1,11 +1,13 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { useRouter } from 'next/navigation'
 import { ASK_EVENT } from '@/components/dashboard/ask-bar'
 import { ArrowUp, Loader2, Mic, RotateCcw, Sparkles, Square, X } from 'lucide-react'
 import { cn } from '@/lib/utils'
 import { MessageText } from '@/components/chat/message-text'
 import { useSpeech } from '@/hooks/use-speech'
+import { toHinglish } from '@/lib/hinglish'
 import { cleanReplyLanguage, REPLY_LANGUAGE_MAX, REPLY_LANGUAGES } from '@/lib/ai/reply-language'
 
 interface ChatMessage {
@@ -27,13 +29,18 @@ const SUGGESTIONS = [
   'What deliveries are due this week?',
   'आज कौन सी डिलीवरी देनी है?',
   'Naya lead add karo: Rakesh Jain 9829012345, sofa chahiye',
+  'Naya order banao: Asha Mehta 9829012345, ek 3 seater sofa, delivery 15 din mein',
   'Kis kis ka payment pending hai?',
   'Meri kitni chhutti bachi hai?',
   'Which items are low on stock?',
 ]
 
-// What the microphone listens for. The browser has to be told; it cannot guess.
+// What the microphone listens for. The browser has to be told; it cannot guess. No browser
+// knows Hinglish: it listens in Hindi, which also catches the English words, and what it
+// hears is then written in English letters.
+const HINGLISH = 'hinglish'
 const SPEAK_LANGUAGES = [
+  { code: HINGLISH, label: 'Hinglish' },
   { code: 'hi-IN', label: 'Hindi' },
   { code: 'en-IN', label: 'English' },
   { code: 'gu-IN', label: 'Gujarati' },
@@ -79,10 +86,12 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
   const launcherRef = useRef<HTMLButtonElement>(null)
   // Stick to the bottom while streaming unless the user has scrolled up to read.
   const pinnedRef = useRef(true)
+  const router = useRouter()
 
-  const { canListen, listening, interim, start, stop: stopListening, cancel: cancelListening } = useSpeech({
-    lang: speakIn,
-    onText: (heard) => setInput((current) => `${current} ${heard}`.trim().slice(0, MAX_INPUT_CHARS)),
+  const spelled = (heard: string) => (speakIn === HINGLISH ? toHinglish(heard) : heard)
+  const { canListen, listening, interim: hearing, start, stop: stopListening, cancel: cancelListening } = useSpeech({
+    lang: speakIn === HINGLISH ? 'hi-IN' : speakIn,
+    onText: (heard) => setInput((current) => `${current} ${spelled(heard)}`.trim().slice(0, MAX_INPUT_CHARS)),
     onProblem: setVoiceProblem,
   })
 
@@ -182,6 +191,7 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
         const decoder = new TextDecoder()
         let buffer = ''
         let finished = false
+        let usedTool = false
 
         const handle = (line: string) => {
           if (!line.trim()) return
@@ -195,6 +205,7 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
             setStatus(null)
             patchLast((last) => ({ ...last, content: last.content + event.delta }))
           } else if (event.type === 'status') {
+            usedTool = true
             setStatus(event.label)
           } else if (event.type === 'error') {
             finished = true
@@ -213,6 +224,10 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
           lines.forEach(handle)
         }
         handle(buffer + decoder.decode())
+
+        // The assistant may have saved something: without this, a page opened a moment ago
+        // (the Orders list, for example) would still be shown as it was.
+        if (usedTool) router.refresh()
 
         if (!finished) {
           // The connection ended without a "done" — usually a server timeout.
@@ -234,9 +249,10 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
         setStatus(null)
       }
     },
-    [busy, messages, patchLast, cancelListening, replyIn],
+    [busy, messages, patchLast, cancelListening, replyIn, router],
   )
 
+  const interim = spelled(hearing)
   // While someone speaks, the words not yet finished are shown as well.
   const shownInput = interim ? `${input} ${interim}`.trim() : input
 
@@ -403,7 +419,7 @@ export function ChatWidget({ userName }: { userName?: string | null }) {
                   {firstName ? `Namaste, ${firstName}` : 'Namaste'} 🙏
                 </p>
                 <p className="mt-1 text-sm text-zinc-600">
-                  Ask about your data, or tell me what to enter — a lead, a quotation, a payment,
+                  Ask about your data, or tell me what to enter — a lead, an order, a quotation, a payment,
                   a leave — in Hindi, English, or however you speak.
                 </p>
                 <div className="mt-4 flex flex-col items-start gap-2">

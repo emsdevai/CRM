@@ -6,7 +6,8 @@
 
 import { randomUUID } from 'node:crypto'
 import { revalidatePath } from 'next/cache'
-import { accessFor, canOpen, type AppRole } from '@/lib/access'
+import { after } from 'next/server'
+import { canOpen } from '@/lib/access'
 import {
   allStages, canEditOrder, canSeeMoney, canSeeOrder, isClosed, isTold, itemsTotal, orderBalance, orderProblem,
   orderFigures, orderRecipients, orderReminders, CANCELLED_STAGE, DONE_STAGE, DUE_SOON_DAYS, FIRST_STAGE,
@@ -14,10 +15,12 @@ import {
 } from '@/lib/orders'
 import { getCurrentAccess, NO_TAB_ACCESS } from '@/lib/server/access'
 import { getTeamMemberIds, isMissingRelationError } from '@/lib/server/context'
+import { readStaff, type OrderPerson, type StaffMember } from '@/lib/server/order-staff'
+import { sendToPeople } from '@/lib/server/push'
+import { orderMessage } from '@/lib/push'
 import { createServiceClient } from '@/lib/server/service-client'
 import { getOrderSettings } from '@/lib/server/setup'
 import { addDays, formatDaySlash, isDay, istDayStart, startOfMonth, todayIST } from '@/lib/utils/dates'
-import type { Role } from '@/lib/types/database'
 
 const SETUP = 'Orders are not ready yet: database file 0026 has to be run in Supabase first.'
 const NOT_FOUND = 'This order was not found, or your role cannot see it'
@@ -71,41 +74,6 @@ async function readOrder(v: Viewer, id: string): Promise<Row & OrderPeople> {
 // ---------------------------------------------------------------------------
 // People and options
 // ---------------------------------------------------------------------------
-
-export interface OrderPerson {
-  id: string
-  name: string
-  roleName: string
-}
-
-interface StaffMember extends OrderPerson {
-  role: Role
-  role_id: string | null
-  viewer: OrderViewer
-  opensOrders: boolean
-}
-
-async function readStaff(db: Db): Promise<StaffMember[]> {
-  const [{ data: people, error }, { data: roles }] = await Promise.all([
-    db.from('profiles').select('*').order('name'),
-    db.from('app_roles').select('*'),
-  ])
-  check(error)
-  const all = (people ?? []) as { id: string; name: string | null; role: Role; manager_id: string | null; custom_role_id?: string | null }[]
-  return all.map((person) => {
-    const role = ((roles ?? []) as AppRole[]).find((r) => (person.custom_role_id ? r.id === person.custom_role_id : r.key === person.role)) ?? null
-    const access = accessFor(person, role)
-    return {
-      id: person.id,
-      name: person.name ?? 'No name',
-      roleName: access.roleName,
-      role: person.role,
-      role_id: role?.id ?? null,
-      opensOrders: canOpen(access, 'orders'),
-      viewer: { id: person.id, access, teamIds: person.role === 'manager' ? all.filter((p) => p.manager_id === person.id).map((p) => p.id) : [] },
-    }
-  })
-}
 
 export interface OrderOptions {
   people: OrderPerson[]
@@ -662,6 +630,8 @@ async function tell(v: Viewer, order: Row & OrderPeople, event: OrderEvent, text
     if (ids.length === 0) return
     const { error } = await v.db.from('order_notifications').insert(ids.map((user_id) => ({ user_id, order_id: order.id, kind: event, text })))
     if (error) console.error('[orders] could not save notifications', error.message)
+    // After the answer has gone out, so saving never waits for the phones.
+    after(() => sendToPeople(v.db, ids, orderMessage(event, order.id, text)))
   } catch (err) {
     console.error('[orders] could not notify', err)
   }

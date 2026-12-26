@@ -21,6 +21,7 @@ export const metadata: Metadata = {
   title:       'Jangid Brothers CRM',
   description: 'Complete Furniture Retail Management System for Jangid Brothers',
   keywords:    ['CRM', 'furniture', 'retail', 'management', 'Jangid Brothers'],
+  appleWebApp: { capable: true, title: 'Jangid CRM' },
 }
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {

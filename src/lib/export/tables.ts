@@ -158,7 +158,8 @@ export const TABLE_NAMES = Object.keys(DEFS) as TableName[]
 
 export const isTableName = (value: unknown): value is TableName => typeof value === 'string' && Object.hasOwn(DEFS, value)
 
-/** Left out of backups on purpose: a daily counter of assistant messages, worthless after a day. */
-export const NOT_BACKED_UP = ['ai_chat_usage']
+/** Left out of backups on purpose: a daily counter of assistant messages, worthless after a day, and
+ *  the devices that get notifications, which only work with the project they were turned on in. */
+export const NOT_BACKED_UP = ['ai_chat_usage', 'push_subscriptions']
 
 export type TableRows = Partial<Record<TableName, Row[]>>

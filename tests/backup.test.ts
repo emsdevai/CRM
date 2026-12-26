@@ -11,7 +11,7 @@ import { uuid_ossp } from '@electric-sql/pglite/contrib/uuid_ossp'
 import { makeBackup, openBackup, type BackupSource, type Manifest, type OpenBackup } from '../src/lib/export/backup'
 import { restoreLinks, restoreManagers, restorePeople, restoreRows, sameValue, StoreError, type Login, type PeopleStore, type RestoreMode } from '../src/lib/export/restore'
 import { batches, runRestore, type RestoreTarget } from '../src/lib/export/restore-run'
-import { TABLES, TABLE_NAMES, type Row, type TableName } from '../src/lib/export/tables'
+import { NOT_BACKED_UP, TABLES, TABLE_NAMES, type Row, type TableName } from '../src/lib/export/tables'
 import { ZipWriter, type Bytes } from '../src/lib/export/zip'
 
 const DIR = join(process.cwd(), 'supabase/migrations')
@@ -215,7 +215,7 @@ test('the test data fills every table, so nothing is left untested', () => {
 test('every column of every table is in the backup list, and the other way round', async () => {
   const { rows } = await from.query<{ t: string; c: string }>(`SELECT table_name AS t, column_name AS c FROM information_schema.columns WHERE table_schema = 'public'`)
   const tables = new Set(rows.map((row) => row.t))
-  assert.deepEqual([...tables].sort(), [...TABLE_NAMES, 'ai_chat_usage'].sort())
+  assert.deepEqual([...tables].sort(), [...TABLE_NAMES, ...NOT_BACKED_UP].sort())
   for (const table of TABLE_NAMES) {
     assert.deepEqual(rows.filter((row) => row.t === table).map((row) => row.c).sort(), [...TABLES[table].columns].sort(), table)
   }
@@ -227,7 +227,7 @@ test('every link to a table that is translated is listed', async () => {
     FROM pg_constraint c JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1]
     WHERE c.contype = 'f' AND c.connamespace = 'public'::regnamespace`)
   const done = new Set<string>()
-  for (const { t, c, target } of rows.filter((row) => row.t !== 'ai_chat_usage')) {
+  for (const { t, c, target } of rows.filter((row) => !NOT_BACKED_UP.includes(row.t))) {
     const table = t as TableName
     const to = target === 'auth.users' ? 'profiles' : target
     if (['profiles', 'app_roles', 'order_departments', 'leave_types'].includes(to)) assert.equal(TABLES[table].refs?.[c], to, `${t}.${c}`)

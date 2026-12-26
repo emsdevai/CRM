@@ -187,6 +187,23 @@ test('orders are reached only through the server, and the factory is told from t
   assert.deepEqual((await db.query(`SELECT public FROM storage.buckets WHERE id = 'order-photos'`)).rows, [{ public: false }])
 })
 
+test('only the server reaches the devices that get notifications, and they go with the person (0028)', async () => {
+  await db.exec(migration('0028_push_subscriptions.sql'))
+  const add = `INSERT INTO public.push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ('${ADMIN}', 'https://x', 'k', 'a')`
+  for (const [id, role] of [[ADMIN, 'authenticated'], [null, 'anon']] as const) {
+    await assert.rejects(as(id, role, `SELECT * FROM public.push_subscriptions`), /permission denied/)
+    await assert.rejects(as(id, role, add), /permission denied/)
+  }
+  await db.exec(add)
+  await assert.rejects(db.exec(add), /duplicate key/, 'one row per device')
+  await db.exec('DELETE FROM public.push_subscriptions')
+  const person = '00000000-0000-0000-0000-0000000000e8'
+  await db.exec(`INSERT INTO auth.users (id, email) VALUES ('${person}', 'e8@x');
+    INSERT INTO public.push_subscriptions (user_id, endpoint, p256dh, auth) VALUES ('${person}', 'https://y', 'k', 'a');
+    DELETE FROM public.profiles WHERE id = '${person}'`)
+  assert.equal((await db.query(`SELECT 1 FROM public.push_subscriptions`)).rows.length, 0)
+})
+
 test('two orders cannot have the same number', async () => {
   const add = `INSERT INTO public.orders (order_no, order_date, customer_id, customer_name) SELECT 980, '2026-12-26', id, name FROM public.customers LIMIT 1`
   await db.exec(add)

@@ -2,9 +2,9 @@
 // Shared by the panel and the server; kept free of both so it can be tested.
 
 export const REPLY_LANGUAGES = [
+  { value: 'Hinglish: Hindi written in English letters', label: 'Hinglish' },
   { value: 'English', label: 'English' },
   { value: 'Hindi, written in Devanagari', label: 'हिन्दी (Hindi)' },
-  { value: 'Hinglish: Hindi written in English letters', label: 'Hinglish (Hindi in English letters)' },
   { value: 'Marwari (Rajasthani), written in Devanagari', label: 'मारवाड़ी (Rajasthani)' },
   { value: 'Gujarati', label: 'ગુજરાતી (Gujarati)' },
   { value: 'Marathi', label: 'मराठी (Marathi)' },
@@ -30,6 +30,9 @@ export function replyLanguageRule(language: string | null): string {
     return `# Reply language
 The user has not chosen a language: reply in the language of their latest message. A message in English gets an English answer, even when it contains Indian names or earlier messages were in Hindi.`
   }
+  const hinglish = /^hinglish/i.test(language)
+    ? '\nHinglish is everyday spoken Hindi with the usual English business words, all in English letters, for example: "Order 981 ban gaya hai, delivery 5 January ko hai." Never use a Devanagari letter in a reply, also when the user\'s message is in Devanagari or in plain English.'
+    : ''
   return `# Reply language
-The user has chosen the language for your replies: "${language}". Write every reply in it, whatever language they write or speak in and whatever language earlier messages used. This overrides the Language section above. Keep names, numbers and links as they are. If "${language}" is not a language you know, reply in English.`
+The user has chosen the language for your replies: "${language}". Write every reply in it, whatever language they write or speak in and whatever language earlier messages used. This overrides the Language section above. Keep names, numbers and links as they are. If "${language}" is not a language you know, reply in English.${hinglish}`
 }

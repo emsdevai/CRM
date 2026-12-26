@@ -53,10 +53,10 @@ export const config = {
      * Match all request paths EXCEPT:
      * - _next/static  (static files)
      * - _next/image   (image optimisation)
-     * - favicon.ico, sitemap.xml, robots.txt
+     * - favicon.ico, manifest.webmanifest, sitemap.xml, robots.txt
      * - public folder files (svg, png, jpg, …)
      * - /api routes
      */
-    '/((?!_next/static|_next/image|favicon\\.ico|sitemap\\.xml|robots\\.txt|api/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?)$).*)',
+    '/((?!_next/static|_next/image|favicon\\.ico|manifest\\.webmanifest|sitemap\\.xml|robots\\.txt|api/|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico|css|js|woff2?)$).*)',
   ],
 }

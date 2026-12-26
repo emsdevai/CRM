@@ -14,6 +14,8 @@ import { AlarmClock, ArrowRight, CalendarDays, ClipboardList, IndianRupee, Messa
 import { ALERTS_SHOWN_KEY } from '@/lib/orders'
 import { markOrderUpdatesRead, type OrderAlerts } from '@/lib/actions/orders'
 import { useCanOpen } from '@/components/providers/app-settings'
+import { PhoneNotifications } from '@/components/orders/phone-notifications'
+import { NO_PUSH, usePush, type Push } from '@/hooks/use-push'
 import { cn, formatRelativeTime } from '@/lib/utils'
 import { todayIST } from '@/lib/utils/dates'
 
@@ -30,9 +32,11 @@ interface AlertsState {
   markRead: (ids: string[]) => void
   /** Takes the small messages away, for when a list with the same updates opens under them. */
   hideMessages: () => void
+  /** Banners on this phone or computer, also when the CRM is closed. */
+  push: Push
 }
 
-const AlertsContext = createContext<AlertsState>({ alerts: null, open: false, setOpen: () => {}, markRead: () => {}, hideMessages: () => {} })
+const AlertsContext = createContext<AlertsState>({ alerts: null, open: false, setOpen: () => {}, markRead: () => {}, hideMessages: () => {}, push: NO_PUSH })
 
 /** For the bell, which lists the order updates with everything else. */
 export const useOrderAlerts = () => useContext(AlertsContext)
@@ -43,6 +47,7 @@ export function OrderAlertsProvider({ userId, children }: { userId: string; chil
   const [alerts, setAlerts] = useState<OrderAlerts | null>(null)
   const [open, setOpenState] = useState(false)
   const router = useRouter()
+  const push = usePush(userId, allowed)
   // Updates already on this screen; null until the first answer, which the window at sign-in shows.
   const seen = useRef<Set<string> | null>(null)
   const windowOpen = useRef(false)
@@ -93,9 +98,13 @@ export function OrderAlertsProvider({ userId, children }: { userId: string; chil
     void load()
     const timer = setInterval(load, REFRESH_MS)
     document.addEventListener('visibilitychange', load)
+    // A banner just arrived on this device: the page shows it at once too.
+    const worker = navigator.serviceWorker as ServiceWorkerContainer | undefined
+    worker?.addEventListener('message', load)
     return () => {
       clearInterval(timer)
       document.removeEventListener('visibilitychange', load)
+      worker?.removeEventListener('message', load)
     }
   }, [allowed, load])
 
@@ -128,9 +137,9 @@ export function OrderAlertsProvider({ userId, children }: { userId: string; chil
   }, [alerts, markRead])
 
   return (
-    <AlertsContext.Provider value={{ alerts, open, setOpen, markRead, hideMessages }}>
+    <AlertsContext.Provider value={{ alerts, open, setOpen, markRead, hideMessages, push }}>
       {children}
-      {allowed && <AlertsWindow alerts={alerts} open={open} setOpen={setOpen} />}
+      {allowed && <AlertsWindow alerts={alerts} open={open} setOpen={setOpen} push={push} />}
     </AlertsContext.Provider>
   )
 }
@@ -177,7 +186,7 @@ function Update({ update, onOpen }: { update: OrderAlerts['updates'][number]; on
   )
 }
 
-function AlertsWindow({ alerts, open, setOpen }: { alerts: OrderAlerts | null; open: boolean; setOpen: (open: boolean) => void }) {
+function AlertsWindow({ alerts, open, setOpen, push }: { alerts: OrderAlerts | null; open: boolean; setOpen: (open: boolean) => void; push: Push }) {
   const close = () => setOpen(false)
   const nothing = !alerts || (alerts.reminders.length === 0 && alerts.updates.length === 0)
   return (
@@ -193,6 +202,7 @@ function AlertsWindow({ alerts, open, setOpen }: { alerts: OrderAlerts | null; o
             <Dialog.Close className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-100" aria-label="Close"><X className="h-4 w-4" /></Dialog.Close>
           </div>
           <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
+            <PhoneNotifications push={push} place="row" />
             {nothing && <p className="py-8 text-center text-sm text-zinc-500">Nothing needs your attention.</p>}
             {alerts && alerts.updates.length > 0 && (
               <section className="space-y-1">
@@ -218,14 +228,17 @@ function AlertsWindow({ alerts, open, setOpen }: { alerts: OrderAlerts | null; o
 
 /** What is new on orders and the most urgent delivery dates, on the dashboard and on the Orders page. */
 export function OrderAlertsCard({ place }: { place: 'dashboard' | 'orders' }) {
-  const { alerts, setOpen, markRead } = useContext(AlertsContext)
-  if (!alerts || (place === 'dashboard' && !alerts.showOnDashboard)) return null
+  const { alerts, setOpen, markRead, push } = useContext(AlertsContext)
+  const offer = <PhoneNotifications push={push} place="card" />
+  if (!alerts || (place === 'dashboard' && !alerts.showOnDashboard)) return offer
   const unread = alerts.updates.filter((update) => !update.read)
-  if (alerts.reminders.length === 0 && unread.length === 0) return null
+  if (alerts.reminders.length === 0 && unread.length === 0) return offer
   const all = (count: number) => (
     <button type="button" onClick={() => setOpen(true)} className="text-xs font-medium text-blue-700 hover:underline">See all ({count})</button>
   )
   return (
+    <>
+    {offer}
     <section className="space-y-4 rounded-xl border border-zinc-200 bg-white p-4">
       {unread.length > 0 && (
         <div>
@@ -250,5 +263,6 @@ export function OrderAlertsCard({ place }: { place: 'dashboard' | 'orders' }) {
         </div>
       )}
     </section>
+    </>
   )
 }

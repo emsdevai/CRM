@@ -28,6 +28,7 @@ import { canOpen, tabOfPath } from '@/lib/access'
 import { useAccess } from '@/components/providers/app-settings'
 import { RoleBadge } from '@/components/shared/role-badge'
 import { logout } from '@/app/(auth)/login/action'
+import { endPushOnThisDevice } from '@/hooks/use-push'
 import type { Profile } from '@/lib/types/database'
 
 // ---------------------------------------------------------------------------
@@ -219,7 +220,13 @@ export function Sidebar({ profile, isOpen, onClose }: SidebarProps) {
               )}
             </div>
 
-            <form action={logout}>
+            <form
+              action={async () => {
+                // Not longer than two seconds: signing out must work on a bad connection too.
+                await Promise.race([endPushOnThisDevice(), new Promise((resolve) => setTimeout(resolve, 2000))])
+                await logout()
+              }}
+            >
               <button
                 type="submit"
                 title="Sign out"

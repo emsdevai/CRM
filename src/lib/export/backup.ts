@@ -102,7 +102,7 @@ export async function makeBackup(
   const manifest: Manifest = {
     format: FORMAT, version: VERSION, createdAt: (options.now ?? new Date()).toISOString(), photoBase: source.photoBase,
     tables: [], skipped: [], photos: null,
-    notes: [`Not in this backup: passwords, and ${NOT_BACKED_UP.join(', ')} (a daily counter).`],
+    notes: [`Not in this backup: passwords, and ${NOT_BACKED_UP.join(' and ')} (a daily counter, and the devices that get notifications).`],
   }
 
   // Last table first: see tables.ts.

@@ -1086,6 +1086,7 @@ const TOOL_TABS: Record<(typeof TOOLS)[number]['name'], readonly TabKey[] | 'adm
   set_leave_balance: ['hr'],
   mark_attendance: ['hr'],
   search_orders: ['orders'],
+  create_order: ['orders'],
   get_order: ['orders'],
   update_order: ['orders'],
   change_list: 'admin',

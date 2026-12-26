@@ -16,5 +16,7 @@ test('a typed language is used; anything that is not a name is stripped', () => 
 
 test('the rule names the chosen language, or follows the question', () => {
   assert.match(replyLanguageRule('Italian'), /"Italian"[^]*whatever language they write/)
+  assert.match(replyLanguageRule('Hinglish'), /Never use a Devanagari letter/)
+  assert.doesNotMatch(replyLanguageRule('Hindi, written in Devanagari'), /Never use a Devanagari/)
   assert.match(replyLanguageRule(null), /English gets an English answer/)
 })
